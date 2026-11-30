@@ -20,10 +20,11 @@ issues reported; three left as known gaps in `MAINTAINING.md`). Projects need
   two rounds in a row without progress or `budget.max_rounds` (6; the old `rounds` key is read as
   it). `mechanical` commands may be a map module → command, run only for the modules the diff
   touches.
-- **`docs` pull requests.** A pull request that only changes prose (Markdown or plain text outside
-  `openspec/`, hidden folders, agent instructions and gate machinery) is judged `docs`,
+- **`docs` pull requests.** A pull request whose every file is a regular `.md` under `docs/` or a
+  module's `docs/`, or a `README.md` / `CHANGELOG.md` — never an agent file, the kit's process docs or
+  gate machinery, and with no `import`/`export` line or `<script` tag — is judged `docs`,
   `gates: none` unless a trigger hits: the agent merges it, no owner needed. Archive pull requests
-  may touch module docs, package READMEs and images under `docs/`. Content triggers accept `!`
+  may touch the same prose and raster images under `docs/`. Content triggers accept `!`
   exclusions.
 - **Projects that deploy nothing** get delivery docs without deploy guard, rollback or probes (the
   post-merge verification runs the change's checks on the updated default branch), the `in-flight`

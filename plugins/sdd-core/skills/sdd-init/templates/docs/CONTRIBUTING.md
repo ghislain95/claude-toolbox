@@ -79,7 +79,7 @@ Then on the `<type>/<change-id>` branch, cut from `{{DEFAULT_BRANCH}}` after the
 4. The agent stops at the last commit; a human pushes and merges.
 <!-- sdd:endif -->
 
-Outside a change (hotfix, tooling, docs): same path, shorter — branch `<type>/<scope>-<desc>`, `code-reviewer` review if code changes, commit(s)<!-- sdd:if github -->, PR. A PR that only touches prose (Markdown or plain text outside `openspec/`, the agent instructions and the gate machinery) is judged `docs`, `gates: none`: the agent merges it once the required workflows are green. Any other PR outside a change is `gates: unclassified`, so the owner merges it<!-- sdd:endif -->.
+Outside a change (hotfix, tooling, docs): same path, shorter — branch `<type>/<scope>-<desc>`, `code-reviewer` review if code changes, commit(s)<!-- sdd:if github -->, PR. A PR that only touches docs prose — `.md` files under `docs/` or a module's `docs/`, and `README.md` / `CHANGELOG.md` files, but never the agent files, these process docs (`CONTRIBUTING.md`, `OPENSPEC_GUIDE.md`, `AGENT_TOOLBOX.md`, `GRAPHIFY.md`) or the gate machinery, and with no `import`/`export` line or `<script` tag — is judged `docs`, `gates: none`: the agent merges it once the required workflows are green ([`OPENSPEC_GUIDE.md`](OPENSPEC_GUIDE.md) §7). Any other PR outside a change is `gates: unclassified`, so the owner merges it<!-- sdd:endif -->.
 
 ### What the hook enforces
 The hook [`.claude/hooks/block-git-writes.sh`](../.claude/hooks/block-git-writes.sh) (registered in [`.claude/settings.json`](../.claude/settings.json)) blocks, for an agent (sub-agents included):

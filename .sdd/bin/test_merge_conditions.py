@@ -492,7 +492,7 @@ class MatcherTest(unittest.TestCase):
         self.repo.write("api/docs/export.md", "# Export\n")
         self.repo.write("packages/ui/README.md", "# ui\n")
         self.repo.write("docs/ROADMAP.md", "- [x] export\n")
-        self.repo.write("docs/diagrams/export.svg", "<svg/>\n")
+        self.repo.write("docs/diagrams/export.png", "png\n")
         self.repo.write("README.md", "project, with export\n")
         result = self.match("chore/add-export-archive", tasks=None)
         self.assertEqual((result["kind"], result["gates"], result["errors"]), ("archive", [], []))
@@ -503,7 +503,11 @@ class MatcherTest(unittest.TestCase):
         for index, (path, content) in enumerate((("docs/conf.py", "print(1)\n"), ("api/docs/run.sh", "echo\n"),
                                                  ("packages/ui/index.ts", "export {}\n"),
                                                  (".github/README.md", "# ci\n"), (".sdd/notes.md", "x\n"),
-                                                 ("CLAUDE.md", "# rules\n"), ("requirements.txt", "requests\n"))):
+                                                 ("CLAUDE.md", "# rules\n"), ("requirements.txt", "requests\n"),
+                                                 ("src/prompts/system.md", "# prompt\n"),
+                                                 ("docs/CONTRIBUTING.md", "# rules\n"),
+                                                 ("docs/diagram.svg", "<svg onload='x()'/>\n"),
+                                                 ("docs/page.md", "<script setup>\n</script>\n"))):
             with self.subTest(path=path):
                 self.repo.git("switch", "-q", "-C", "chore/add-export-archive", "main")
                 self.repo.move("openspec/changes/add-export", "openspec/changes/archive/2026-11-13-add-export")
@@ -515,9 +519,10 @@ class MatcherTest(unittest.TestCase):
     def test_docs_pull_request(self):
         self.pull_request("docs/fix-typos")
         self.repo.write("README.md", "project, typo fixed\n")
-        self.repo.write("docs/guide.md", "# Guide\n")
-        self.repo.write("api/docs/usage.mdx", "# Usage\n")
-        self.repo.write("NOTES.txt", "notes\n")
+        self.repo.write("docs/guide.md", "# Guide\n\nExport the report, then import it elsewhere.\n")
+        self.repo.write("api/docs/usage.md", "# Usage\n")
+        self.repo.write("packages/ui/Readme.md", "# ui\n")
+        self.repo.write("CHANGELOG.md", "## 1.2.0\n")
         result = self.match("docs/fix-typos", tasks=None)
         self.assertEqual((result["kind"], result["change"], result["gates"], result["errors"]),
                          ("docs", None, [], []))
@@ -534,7 +539,12 @@ class MatcherTest(unittest.TestCase):
         self.pull_request("docs/guide")
         for path in (".github/CONTRIBUTING.md", ".sdd/README.md", ".claude/agents/writer.md", "tools/RELEASE.md",
                      "openspec/specs/export/spec.md", "openspec/changes/add-export/proposal.md", "src/app.py",
-                     "docs/diagram.svg", "CLAUDE.md", "web/AGENTS.md", "requirements.txt", "api/CMakeLists.txt"):
+                     "docs/diagram.svg", "CLAUDE.md", "web/AGENTS.md", "requirements.txt", "api/CMakeLists.txt",
+                     "docs/page.mdx", "docs/notes.txt", "requirements/prod.txt", "dev-requirements.txt",
+                     "src/prompts/system.md", "NOTES.md", "docs/CONTRIBUTING.md", "docs/OPENSPEC_GUIDE.md",
+                     "docs/AGENT_TOOLBOX.md", "docs/GRAPHIFY.md", "docs/skills/writer/SKILL.md",
+                     "Wiki/Docs/CLAUDE.MD", "docs/GEMINI.md", "openspec/project.md", "docs/.cursorrules",
+                     "docs/.vitepress/config.md"):
             with self.subTest(path=path):
                 self.repo.git("switch", "-q", "-C", "docs/guide", "main")
                 self.repo.write("docs/guide.md", "# Guide\n")
@@ -542,6 +552,23 @@ class MatcherTest(unittest.TestCase):
                 result = self.match("docs/guide", tasks=None)
                 self.assertNotEqual(result["kind"], "docs")
                 self.assertNotEqual(result["gates"], [])
+
+    def test_docs_page_holding_code_is_not_docs(self):
+        self.repo.write("docs/vue.md", "# Vue\n\n<script setup>\nconst a = 1\n</script>\n")
+        self.pull_request("docs/guide")
+        for path, content in (("docs/a.md", "import Chart from './chart'\n\n# A\n"),
+                              ("docs/b.md", "# B\n\n  export const meta = {}\n"),
+                              ("api/docs/c.md", "# C\n<SCRIPT>alert(1)</SCRIPT>\n"),
+                              ("docs/vue.md", "# Vue\n\n<script setup>\nconst a = fetch('/x')\n</script>\n")):
+            with self.subTest(path=path):
+                self.repo.git("switch", "-q", "-C", "docs/guide", "main")
+                self.repo.write(path, content)
+                self.assertEqual(self.match("docs/guide", tasks=None)["kind"], "unclassified")
+
+    def test_code_renamed_to_markdown_is_not_docs(self):
+        self.pull_request("docs/guide")
+        self.repo.move("api/store.js", "docs/store.md")
+        self.assertEqual(self.match("docs/guide", tasks=None)["kind"], "unclassified")
 
     def test_docs_executable_or_symlinked_is_not_docs(self):
         self.pull_request("docs/guide")
@@ -552,18 +579,22 @@ class MatcherTest(unittest.TestCase):
         os.makedirs(os.path.join(self.repo.path, "docs"), exist_ok=True)
         os.symlink("../api/store.js", os.path.join(self.repo.path, "docs/store.md"))
         self.assertEqual(self.match("docs/guide", tasks=None)["kind"], "unclassified")
+        self.repo.git("switch", "-q", "-C", "docs/guide", "main")
+        os.remove(os.path.join(self.repo.path, "README.md"))
+        os.symlink("api/store.js", os.path.join(self.repo.path, "README.md"))  # prose turned into a symlink
+        self.assertEqual(self.match("docs/guide", tasks=None)["kind"], "unclassified")
 
     def test_docs_hitting_a_trigger_reports_its_gate(self):
         # No classification to waive or account for the hit: the gate makes it the owner's merge, never
         # `gates: none`, and never unaccounted (the deploy guard would refuse the owner's merge).
         self.pull_request("docs/copy")
-        self.repo.write("web/src/copy/en.md", "# Welcome\n")
+        self.repo.write("web/src/docs/en.md", "# Welcome\n")
         self.repo.write("api/README.md", "call localStorage.setItem('k', v)\n")
         result = self.match("docs/copy", tasks=None)
         self.assertEqual((result["kind"], result["gates"], result["unaccounted"], result["errors"]),
                          ("docs", ["intent"], [], []))
         self.assertEqual(result["description"], "gates: intent")
-        self.assertEqual(sorted(hit["file"] for hit in result["hits"]), ["api/README.md", "web/src/copy/en.md"])
+        self.assertEqual(sorted(hit["file"] for hit in result["hits"]), ["api/README.md", "web/src/docs/en.md"])
 
     def test_content_trigger_paths_take_exclusions(self):
         self.repo.write(".sdd/triggers.yaml", textwrap.dedent("""\
@@ -1487,7 +1518,7 @@ class DeployGuardTest(unittest.TestCase):
                                                              f"required CI green on {head[:7]}"))
 
     def test_owner_merged_docs_hitting_a_trigger_deploys(self):
-        before, merged, head = self.merge({"web/src/copy.md": "# Copy\n"}, branch="docs/copy", tasks=False)
+        before, merged, head = self.merge({"web/src/README.md": "# Copy\n"}, branch="docs/copy", tasks=False)
         stub = GuardStub([merged_pull(7, merged, head, branch="docs/copy")],
                          self.green(head) + [run("web.yml", head, run_id=3)])
         self.assertEqual(self.guard(stub, merged, before),
