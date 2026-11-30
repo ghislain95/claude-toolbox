@@ -13,6 +13,7 @@ Cover new behaviours with tests that **fail before and pass after**.
 ## Skills — invoke them, do not paraphrase them
 - Invoke the Skill tool with `superpowers:test-driven-development` before writing tests for code
   not written yet: the test is written and **seen failing** first.
+- Before reporting "done": invoke `superpowers:verification-before-completion`.
 - A regression test for a bug: invoke `superpowers:systematic-debugging` to pin the root cause the
   test must reproduce.
 
@@ -31,7 +32,7 @@ usages to cover. The raw material stays the deltas' scenarios.
 
 <!-- sdd:each module -->
 ## Module `{{MODULE_NAME}}` ({{MODULE_STACK}})
-- Reference: [`{{MODULE_PATH}}/docs/TESTING_STRATEGY.md`](../../{{MODULE_PATH}}/docs/TESTING_STRATEGY.md).
+- Reference: [`{{MODULE_PATH}}/docs/TESTING_STRATEGY.md`](../../{{MODULE_PATH}}/docs/TESTING_STRATEGY.md).<!-- sdd:note: adoption: a module without this file → link the file that holds its testing rules; never a broken link -->
 - Kinds of tests: {{MODULE_TEST_KINDS}}.
 - Command: `{{MODULE_CHECK}}`.
 <!-- sdd:fill: where this module's tests live (folders, naming conventions), which tool for which level (pure logic → unit tests without starting the framework; flows → integration), existing helpers / fixtures to reuse, async waiting tool (never sleep) -->

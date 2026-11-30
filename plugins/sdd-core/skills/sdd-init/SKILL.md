@@ -24,6 +24,9 @@ This folder (the "base directory" given when the skill is invoked) contains:
 
 `$ARGUMENTS` contains `--refresh` → go straight to `references/adoption.md` §3.
 
+This skill is a command the user types (`/sdd-core:sdd-init`): it is not in an agent's skill list. An
+agent asked to run it reads this `SKILL.md` and follows it, with this folder as the base directory.
+
 ## Principles (hold them for the whole install)
 
 1. **Facts are your job.** Never ask the user what the code, the CI, the dependency files or the git
@@ -51,7 +54,12 @@ This folder (the "base directory" given when the skill is invoked) contains:
    `git branch --show-current`, default branch (`git symbolic-ref refs/remotes/origin/HEAD` or, failing
    that, the local `main`/`master`), remote (`git remote -v` → GitHub remote? → option `github`; GitHub
    remote or `.github/workflows/` present → option `ci`). Today's date: `date +%F` (→ `{{INSTALL_DATE}}`).
-2. Create the working branch **before any write**: `git switch -c chore/sdd-init`.
+2. Create the working branch **before any write**, from the remote's default branch, never from the
+   local one: the local checkout may be days behind (a developer who works in worktrees never pulls
+   it). With a remote: `git fetch origin`, report how far the local default branch is behind
+   `origin/<default>` if it is, then `git switch -c chore/sdd-init --no-track origin/<default>` (the
+   kit's hook refuses a branch that tracks the default branch). Without a remote: `git switch -c
+   chore/sdd-init` from the default branch. The recon and the baseline run on this branch.
 3. Tools — check them, and for each missing one give the install command (don't install it without
    the user's go-ahead):
 
@@ -61,16 +69,19 @@ This folder (the "base directory" given when the skill is invoked) contains:
    | OpenSpec CLI | `openspec --version` | `npm install -g @fission-ai/openspec@latest` | yes |
    | jq | `jq --version` | `brew install jq` / `apt install jq` | yes (without jq, the hook blocks every `git`/`gh`) |
    | perl | `perl -v` | ships with macOS/Linux | yes (the hook's shell reader) |
-   | Python 3.9+ with PyYAML | `python3 -c "import yaml"` | `python3 -m pip install --user pyyaml` | yes (`.sdd/bin/merge_conditions.py`: classification checks, `merge-conditions`) |
+   | Python 3.9+ with PyYAML | `python3 -c "import yaml"` | nothing to install with uv: `uv run --with pyyaml python3 .sdd/bin/merge_conditions.py …` (write the commands that way in the generated docs); otherwise `python3 -m pip install --user pyyaml`, or on an "externally managed" Python (Homebrew, PEP 668) `python3 -m pip install --user --break-system-packages pyyaml` (user site only) | yes (`.sdd/bin/merge_conditions.py`: classification checks, `merge-conditions`) |
    | gh | `gh auth status` | `brew install gh` | with option `github` |
    | uv + graphify | `graphify --version` | `uv tool install "graphifyy[sql]"` | with option `graphify` |
 
-4. Companion plugins: ask the user to run `/plugin` and confirm that `superpowers`, `handoff`,
-   `grilling` and `local-qa` are installed (the agents invoke `test-driven-development`,
-   `systematic-debugging` and `verification-before-completion`; framing invokes `grilling`; the
-   generated rules propose `/handoff:handoff` and `/local-qa:qa-prepare`). If one is missing:
-   `/plugin install superpowers@claude-plugins-official`, `/plugin install handoff@claude-toolbox`,
-   `/plugin install grilling@claude-toolbox`, `/plugin install local-qa@claude-toolbox`.
+4. Companion plugins: run `claude plugin list` (or ask the user to open `/plugin`) and check that
+   `superpowers`, `handoff`, `grilling` and `local-qa` are installed (the agents invoke
+   `test-driven-development`, `systematic-debugging` and `verification-before-completion`; framing
+   invokes `grilling`; the generated rules propose `/handoff:handoff` and `/local-qa:qa-prepare`).
+   With a web interface (option `ui`, phase 2): `sdd-ui@claude-toolbox` and
+   `frontend-design@claude-plugins-official` too — in adoption mode the vendored UI skills are
+   replaced by `sdd-ui`, so without it they would vanish. Optional: `wayfinder@claude-toolbox`
+   (planning efforts bigger than one change). Missing → give the `claude plugin install …@…` command
+   for each and wait for the user's go-ahead.
 5. Files that already exist (`CLAUDE.md`, `.claude/CLAUDE.md`, `AGENTS.md`, `.claude/agents/`,
    `.claude/hooks/`, `.claude/skills/`, `.claude/settings.json`, `openspec/`, `docs/`) → note them:
    they go through `references/adoption.md`. Rules, agents or hooks of the project's own and no kit
@@ -129,15 +140,24 @@ the choices the code cannot settle:
 2. **Language** of the docs and replies (English, French, or another one). The templates are written
    in English: with another language, translate the prose as you fill them. Code, commits and
    OpenSpec artifacts stay in English unless explicitly chosen otherwise.
-3. **Options** (multi-select): `graphify` (map of the code; offered ticked above ~20k lines, unticked
-   below — a small project is faster to read than to query), `graphify-hooks` (only meaningful with
-   `graphify`, offered ticked with it: `graphify hook install` puts local git hooks — post-commit,
-   post-checkout — that rebuild the graph incrementally; per developer, nothing committed), `ui` (offered ticked if the project has
-   a web interface: `sdd-ui` plugin), `work-style` (offered ticked: the kit's way of working in
-   `CLAUDE.md` §12 — short framing with examples, working all the way through once framing is agreed,
-   structured final report, handoff), `caveman` / `cockpit` (display preferences installed at user
-   level; `cockpit` = the desktop mods `openspec-cockpit` + `conversation-cards` from the claude-toolbox
-   marketplace are installed — offered ticked if `claude plugin list` shows them).
+3. **Options** (multi-select). Each option is shown with its concrete effect in one plain line —
+   never its name alone — and whether it binds every developer of the project (it lands in a
+   committed file) or only this machine:
+   - `graphify` — "adds a queryable map of the code that agents read before grepping (§10 of
+     CLAUDE.md, `docs/GRAPHIFY.md`); each developer installs the graphify tool once". Offered ticked
+     above ~20k lines, unticked below (a small project is faster to read than to query).
+   - `graphify-hooks` — "installs, on this machine only, git hooks that rebuild the map after each
+     commit or branch switch". Only with `graphify`, offered ticked with it.
+   - `ui` — "adds the UI review and polish skills (`sdd-ui` plugin), accessibility rules for the UI
+     modules' agents and a preview configuration". Offered ticked if the project has a web interface.
+   - `work-style` — "adds §12 to CLAUDE.md, binding every developer: framing in rounds of five
+     questions with examples, the agent works all the way through once framing is agreed, one
+     structured final report per change". Offered ticked.
+   - `caveman` — "adds to CLAUDE.md that replies are compressed (needs the `caveman` plugin on each
+     machine)".
+   - `cockpit` — "adds to CLAUDE.md the display contract the desktop mods read (decision cards,
+     cockpit block); useful only with the `openspec-cockpit` / `conversation-cards` mods". Offered
+     ticked if `claude plugin list` shows them.
 4. **Agent model** (`opus` recommended: the quality of the review and of the adversarial pass depends
    on it; `inherit` to follow the session's model).
 
@@ -150,7 +170,8 @@ the choices the code cannot settle:
    - `openspec init --tools claude` (non-interactive). It generates `openspec/` and the `/opsx:*`
      commands + `openspec-*` skills in `.claude/`.
    - The workflow uses the extended set (`new`, `ff`, `continue`, `apply`, `verify`, `sync`,
-     `archive`, `bulk-archive`, `explore`, `onboard`, `propose`). `openspec config list`: if any are
+     `archive`, `bulk-archive`, `explore`, `onboard`, `propose`, and `update` — recent CLIs list it as
+     a core workflow). `openspec config list`: if any are
      missing, ask the user to run `openspec config profile` in their terminal (interactive), then
      run `openspec update`.
    - Note `openspec --version` (→ `{{OPENSPEC_VERSION}}`, pinned in CI).
@@ -178,7 +199,9 @@ the choices the code cannot settle:
    never generic: "follow best practices" is forbidden — name the rule and its evidence),
    `sdd:if`/`sdd:endif` resolved (a marker alone on its line goes with its line), `sdd:each`
    expanded, `sdd:note` removed, paths normalised (VARIABLES §4). Translate the prose if the docs are
-   not in English. Reverse-documented ADRs follow `templates/docs/adr/ADR-000-template.md`.
+   not in English. Reverse-documented ADRs follow `templates/docs/adr/ADR-000-template.md`, and
+   that template is always written to `docs/adr/ADR-000-template.md` (translated), even when the
+   project has no ADR file yet: `architect` copies it for every new ADR.
 6. **Marker**: the last line of `CLAUDE.md` = the install marker (`references/adoption.md` §2), with the
    toolbox commit `python3 <base directory>/scripts/refresh_merge.py install-sha --skill-dir <base
    directory>` gives — it is what `/sdd-core:sdd-init --refresh` merges from.
@@ -187,7 +210,9 @@ the choices the code cannot settle:
 
 1. **Git hook**: copy `templates/claude/hooks/block-git-writes.{sh,pl,test.sh,conf}` into
    `.claude/hooks/` (`chmod +x` the `.sh` files), fill in the `.conf` (protected branch, `ALLOW_PUSH`
-   from option `github`, `MERGE_METHOD`, `ALLOW_FORCE_WITH_LEASE=0`). `templates/claude/settings.json` → `.claude/settings.json`: the `PreToolUse` hook plus a
+   from option `github`, `MERGE_METHOD`, `ALLOW_FORCE_WITH_LEASE=0`, `DEPLOYS=1` with option `deploys`, `DEPLOYS=0` without — the merge route then skips its `deploy-refused` query). Write or merge
+   `.claude/settings.json` (below) **before** running the hook's suite: the suite checks the hook's
+   timeout there. `templates/claude/settings.json` → `.claude/settings.json`: the `PreToolUse` hook plus a
    curated `permissions.allow` of safe commands (read-only git, `openspec`, `gh run`/`gh pr`
    read-and-create, graphify queries, the hook test suite); the hook carries `"timeout": 120`, well
    above the merge route's 40-second deadline (a hook that times out does not block the call). **Add the module checks**: one
@@ -259,8 +284,7 @@ the choices the code cannot settle:
      access") and, once the adoption is merged, for one production redeploy without the Ignored
      Build Step (until then the last production deployment has no guard, so every build is skipped);
    - `templates/github/workflows/deploy-alert.yml` → `.github/workflows/deploy-alert.yml`;
-   - the `in-flight` label: `gh label create in-flight --description "Merged, not yet verified in
-     production"` (or the report asks the owner when the token cannot create labels);
+   - (the `in-flight` label: step 9, with option `github`);
    - rebase merges: when the repository allows them (`gh api repos/{owner}/{repo} --jq
      .allow_rebase_merge`), the report gives the owner the command that turns them off — the guard
      refuses every "Rebase and merge" of several commits: `gh api -X PATCH repos/{owner}/{repo} -F
@@ -271,13 +295,18 @@ the choices the code cannot settle:
    `runtimeArgs`, `port`). It lets Claude's preview tools start and check the UI. Keep `autoPort:
    true` unless a backend's CORS configuration expects a fixed port (then a fixed port, and say why
    in the report).
+9. Option `github`, with or without `deploys`: the `in-flight` label, which the merge route of
+   `CLAUDE.md` §7 adds in the merge command itself (without it, that command fails right after the
+   merge): `gh label create in-flight --description "<text>"`, the text being "Merged, not yet
+   verified in production" with `deploys` and "Merged, post-merge checks not done yet" without (or
+   the report asks the owner when the token cannot create labels).
 
 ## Phase 5 — Checks
 
 Everything must pass; otherwise fix it before delivering:
 
 ```bash
-git add <every file written or merged> && git diff --cached --check   # no "leftover conflict marker" line but the template's own examples; a trailing-whitespace line the project's file already had is listed in the report, not fixed
+git add <every file written or merged> && git diff --check origin/<default> -- <every file written or merged>   # (no remote: the default branch) — only the install's own lines, not a merged default branch's; no "leftover conflict marker" line but the template's own examples; a trailing-whitespace line the project's file already had is listed in the report, not fixed
 grep -nE '^(<<<<<<<|\|\|\|\|\|\|\||>>>>>>>)( |$)' <every path of the refresh manifest>   # --refresh: no conflict left (a marker-looking line the template itself ships, an example in a code block, is not one)
 grep -rnE '(^|[^$])\{\{[A-Z_]+\}\}|sdd:(fill|if|endif|each|endeach|note)' CLAUDE.md AGENTS.md .claude/agents .claude/hooks .claude/settings.json docs openspec/config.yaml .sdd .github .gitignore .worktreeinclude .graphifyignore $(find . -name vercel.json -not -path '*/node_modules/*') 2>/dev/null   # empty
 openspec validate --all

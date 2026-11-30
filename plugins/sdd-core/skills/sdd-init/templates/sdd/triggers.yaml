@@ -7,7 +7,15 @@
 #   paths    GitHub path-filter globs (`*` stops at `/`, `**` crosses it). A file the pull request
 #            adds, modifies or deletes opens the gate.
 #   content  `pattern` is a Python regex searched in the lines the pull request ADDS to the files
-#            matching `paths` (every file when `paths` is omitted). Removed lines never match.
+#            matching `paths` (every file when `paths` is omitted). Removed lines never match. A
+#            content trigger's `paths` take `!` exclusions, in order, the last matching glob deciding
+#            (GitHub's filter): [ 'web/src/**', '!web/src/**/*.test.ts' ]; a list of exclusions only
+#            starts from every file: [ '!tests/**', '!**/*.md' ] reads every file but tests and docs.
+#            (A gate's own `paths`, above, take no exclusions.)
+# A pull request of prose only (regular `.md` files under docs/ or a module's docs/, README.md and
+# CHANGELOG.md at any depth; no agent instructions, kit rule files, openspec/ or hidden paths, no
+# `import` / `export` / `<script` line) is a docs pull request: `gates: none` unless one of these
+# triggers hits it, then the gates it opens (the owner merges).
 # A hit on a gate the approved classification declared closed, without a waiver naming the trigger
 # exactly as written here, blocks the merge until a framing pull request reclassifies the change.
 # This file is gate machinery: a pull request that edits it opens the irreversible gate.

@@ -75,7 +75,7 @@ With the agent team (routing: [`CLAUDE.md`](../CLAUDE.md) §8, details: [`AGENTS
 3. **Implementation** — `<module>-dev`<!-- sdd:if multi-module --> / `full-stack-dev`<!-- sdd:endif -->: `tasks.md` ticked as
    it goes; `tester` checks: 1 delta scenario = 1 test.
 4. **Verification** — `/sdd-core:review-harness <id>` (every review angle, findings adversarially
-   verified, three fix rounds at most, report in `review.md`, commit status `review-harness`), then
+   verified, fix rounds until no BLOCKER/MAJOR is left (escalated after two rounds without progress, six at most), report in `review.md`, commit status `review-harness`), then
    `/opsx:verify` (compliance with the deltas, tests actually run; when it passes, commit status
    `opsx-verify` on the pushed head, [`CONTRIBUTING.md`](CONTRIBUTING.md) §2). Intent gate open (§7)
    → `/local-qa:qa-prepare <id>`, the agent's QA, then the owner's on the brief it hands over;
@@ -164,7 +164,7 @@ production. Both are YAML, both are checked by `python3 .sdd/bin/merge_condition
   any `classification.yaml` outside a framing pull request, hooks, agent settings, `.github/`,
   `.gitattributes`, `.gitmodules`, `openspec/config.yaml`, any `vercel.json`: always opens the
   irreversible gate, never waivable.
-- Technical risk opens no gate: it raises review depth and post-deploy checks instead.
+- Technical risk opens no gate: it raises review depth and post-merge checks instead.
 
 ### `.sdd/triggers.yaml` — what opens a gate (per project)
 
@@ -190,6 +190,9 @@ gate_machinery:                                       # never waivable
   one added line at a time: it misses a construct split across lines, and a change that alters
   behaviour without adding a matching line (a removed guard, an edited constant elsewhere) — use
   `paths` for what must never slip through.
+- A `content` trigger's `paths` may hold `!` exclusions (GitHub's ordered filter: later entries win;
+  a list of exclusions only starts from every file), e.g. `["src/**", "!src/**/*.test.ts"]` so a
+  storage pattern does not hit the tests. A gate's own `paths` take no `!`.
 - `gate_machinery`: built in, always applied even when omitted: `.github/**`, `.sdd/**`,
   `.claude/hooks/**`, `.claude/settings.json`, `**/.gitattributes`, `.gitmodules`,
   `openspec/config.yaml`, `**/vercel.json` (wherever Vercel's root directory puts it: it carries the
@@ -237,9 +240,10 @@ classifies a branch the same way:
 |---|---|---|
 | framing | only files of `openspec/changes/<id>/`, `classification.yaml` among them | `gates: framing` — the owner's merge approves |
 | change | touches exactly one change folder `openspec/changes/<id>/` (its `tasks.md` at least), from a branch `<type>/<id>` (or `<type>/<id>/<lot>` for one pull request of a change delivered in several), and `{{DEFAULT_BRANCH}}` holds that change's classification | gates = the classification's open gates + every trigger hit not waived; a hit on a gate declared closed, without a waiver, is **unaccounted** and fails the check; an invalid approved classification gives `gates: invalid` and fails |
-| archive | moves `openspec/changes/<id>/` into one folder `openspec/changes/archive/YYYY-MM-DD-<id>/` (or `<id>/`) and touches only `openspec/specs/`, `docs/`, `ROADMAP.md`, `BACKLOG.md` | judged on its own diff, normally `gates: none` |
+| archive | moves `openspec/changes/<id>/` into one folder `openspec/changes/archive/YYYY-MM-DD-<id>/` (or `<id>/`) and touches only `openspec/specs/`, docs prose (as for `docs` below) and `.png`/`.jpg`/`.jpeg`/`.gif`/`.webp` images under `docs/`; never code or gate machinery | judged on its own diff, normally `gates: none` |
+| docs | every file it adds, modifies or deletes is a regular `.md` file under `docs/`, under a module's `docs/`, or named `README.md` or `CHANGELOG.md` at any depth (case-insensitive); not under `openspec/` or a hidden path, not an agent file (`CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `GEMINI.md`, `SKILL.md`), not a kit rule file (`docs/CONTRIBUTING.md`, `docs/OPENSPEC_GUIDE.md`, `docs/AGENT_TOOLBOX.md`, `docs/GRAPHIFY.md`), not gate machinery; and, as merged, no `import`/`export` line and no `<script` tag (site generators run those) | `gates: none`, or the gates its trigger hits open (then the owner merges); no `review-harness`/`opsx-verify` needed, the required workflows still apply |
 | revert | adds `openspec/changes/<id>/revert.yaml` (§8), from the branch `revert/<id>`, and `{{DEFAULT_BRANCH}}` holds that change's classification | `gates: none` when the merges it lists are merges of the change's own pull requests on `{{DEFAULT_BRANCH}}`'s first-parent line (the newest of them included) and the diff, `revert.yaml` aside, is their **exact inverse** (every file back to the blob and mode it had before the first of them, nothing else); `gates: intent` when the reverted change had that gate open and is not the change in flight (its pull request has no `in-flight` label); `gates: irreversible` when it had that gate open or the revert touches gate machinery; anything else — a modified, partial or extended revert, another branch, a commit off the first-parent line or of another change, an older merge while a newer one exists — is an error and fails the check. No `review-harness`/`opsx-verify` needed: the exact inverse is the verification |
-| unclassified | touches no change folder (hotfix, tooling) — the branch name alone never selects a classification — or its change has no approved classification | `gates: unclassified` — a human merges |
+| unclassified | touches no change folder and is not `docs` (hotfix, tooling) — the branch name alone never selects a classification — or its change has no approved classification | `gates: unclassified` — a human merges |
 
 Touching several change folders, or a folder the branch does not name, is an error (the check fails),
 and so is a `.sdd/triggers.yaml` missing from `{{DEFAULT_BRANCH}}`. The description reads
@@ -250,8 +254,8 @@ of `{{DEFAULT_BRANCH}}` the verdict was computed against. Only `gates: none` is 
 merge, and only while `base` is still the head of `{{DEFAULT_BRANCH}}`; any other value is merged by
 the owner.<!-- sdd:if github --> A push to `{{DEFAULT_BRANCH}}` re-judges every open pull request into
 it (`pending`, `re-judging: …`, first). The status protects against mistakes only: a workflow the pull
-request adds, or the agent's own token, can overwrite it. The deploy guard therefore never reads it:
-it recomputes the verdict server-side (§8, "Deploy guard").<!-- sdd:endif -->
+request adds, or the agent's own token, can overwrite it. When the project deploys, the deploy guard
+therefore never reads it: it recomputes the verdict server-side (§8, "Deploy guard").<!-- sdd:endif -->
 
 ## 8. Delivery: deployment profile, verification, rollback, report
 
@@ -315,6 +319,30 @@ scheduled_jobs:                            # jobs that run the merged code later
    the label edit failed, `gh pr edit <n> --add-label in-flight` alone in the next call. While a pull
    request carries the label, the hook refuses every other merge, and each deploy workflow's
    `concurrency: deploy-<workflow>` keeps two of its deploys from overlapping.
+<!-- sdd:endif -->
+<!-- sdd:if github !deploys -->
+2. **Verification** — nothing deploys from this repository: run the change's own post-merge checks
+   (the last group of `tasks.md`) on the updated `{{DEFAULT_BRANCH}}`.
+3. **Passed** — `gh pr edit <n> --remove-label in-flight`; PR 2 on `<type>/<id>-archive`
+   (`git switch -c <type>/<id>-archive --no-track origin/{{DEFAULT_BRANCH}}`): `/opsx:archive`,
+   post-archive, commit `chore(<id>)`, merged through the same route (`merge-conditions` judges it
+   `archive`; no label). Then the final report (below).
+4. **Failed** — in this order:
+   1. a revert pull request: `git switch -c revert/<id> --no-track origin/{{DEFAULT_BRANCH}}`,
+      `git revert --no-edit <merge commit>` (`-m 1` for a merge commit; for a change delivered in
+      several pull requests, each lot's merge, newest first), commit message rewritten as
+      `revert(<id>): <subject>`, plus `openspec/changes/<id>/revert.yaml` (`revert_of`,
+      `merge_commits` — the newest at least —, `reason`); `merge-conditions` accepts it with no gate
+      only if its diff, `revert.yaml` aside, is the exact inverse of those merges (§7, "revert");
+      nothing else goes in it — a fix is a new change;
+   2. move the label: `gh pr edit <n> --remove-label in-flight`, then the revert's merge command ends
+      with `&& gh pr edit <revert n> --add-label in-flight`; run the checks on the reverted branch,
+      then remove that label;
+   3. alert the owner: what failed, the output, the diagnosis, the revert done;
+   4. open a fix change (`/opsx:new fix-<id>`). The reverted change is not archived.
+
+<!-- sdd:endif -->
+<!-- sdd:if github deploys -->
 2. **Verification window** — for each target whose `trigger` the merged diff hits: wait for its
    deploy (the guard may refuse it: the deploy-alert issue says why), run its `probes` — the first
    one checks that it serves the merged commit —, then the

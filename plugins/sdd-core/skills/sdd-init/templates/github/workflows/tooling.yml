@@ -4,9 +4,11 @@
 # git-guardrail    - .claude/hooks/block-git-writes.sh is the only thing keeping agents from
 #                    committing on or pushing a protected branch (when the remote has no server-side
 #                    branch protection). Its regression suite runs on every change to it.
-# merge-conditions - .sdd/bin/merge_conditions.py decides which gates a pull request opens and
-#                    .sdd/bin/deploy-guard.sh which commits deploy; their tests, and the validity of
-#                    .sdd/triggers.yaml and .sdd/deployment.yaml, are checked on every change to .sdd/.
+# merge-conditions - .sdd/bin/merge_conditions.py decides which gates a pull request opens and, when
+#                    the project deploys, .sdd/bin/deploy-guard.sh which commits deploy; their tests,
+#                    and the validity of .sdd/triggers.yaml and .sdd/deployment.yaml, are checked on
+#                    every change to .sdd/. deploy-guard.sh is copied even to a project that deploys
+#                    nothing: test_merge_conditions.py loads it.
 name: Tooling
 
 on:
@@ -43,6 +45,8 @@ jobs:
       - name: Install PyYAML
         run: pip install pyyaml==6.0.2
 
+      # The deploy guard's tests run in every project: test_merge_conditions.py loads deploy-guard.sh,
+      # which is copied whether or not the project deploys.
       - name: Matcher and deploy guard tests, triggers and deployment profile
         run: |
           python3 .sdd/bin/test_merge_conditions.py

@@ -245,7 +245,7 @@ for c in 'git pull --ff-only' 'git pull --ff-only origin main' 'git switch -c fe
   t 0 "$MAIN" "$c"
 done
 
-# --- Ported from geomni's guardrail (dev-factory 7.1): merging outside the route, automatic merge,
+# --- Ported from an earlier project's guardrail (dev-factory 7.1): merging outside the route, automatic merge,
 # writing a branch through the API, tracking a protected branch, hooks skipped by `commit -n`,
 # moving a ref by hand.
 for c in \
@@ -636,6 +636,27 @@ tc 2 'MERGE_METHOD=fast' "$FEAT" "gh pr merge 26 --merge $MH"
 d=$(fx gate-squash)
 fxset "$d" "$P_STATUS" "$(status_json success "gates: intent; base ${BASE_SHA:0:7}")"
 GH_FIXTURES=$d tc 2 'MERGE_METHOD=squash' "$FEAT" "gh pr merge 26 --squash $MH"
+# DEPLOYS: absent or 1 (or any value but 0), the merge route asks for open deploy-refused issues and
+# blocks on one; 0 (a project that deploys nothing), it never asks, even when that query would fail.
+d=$(fx deploys-refused)
+fxset "$d" "$P_REFUSED" '[{"number":40,"state":"open"}]'
+for conf in 'ALLOW_PUSH=1' 'DEPLOYS=1' 'DEPLOYS=yes'; do
+  : > "$d/calls.log"
+  GH_FIXTURES=$d tc 2 "$conf" "$FEAT" "gh pr merge 26 --merge $MH"
+  n=$((n+1))
+  grep -qF 'labels=deploy-refused' "$d/calls.log" || { echo "FAIL with conf [$conf]: the deploy-refused issues were not asked for"; fail=1; }
+done
+: > "$d/calls.log"
+GH_FIXTURES=$d tc 0 'DEPLOYS=0' "$FEAT" "gh pr merge 26 --merge $MH"
+n=$((n+1))
+! grep -qF 'labels=deploy-refused' "$d/calls.log" || { echo "FAIL with conf [DEPLOYS=0]: the deploy-refused issues were asked for"; fail=1; }
+d=$(fx deploys-refused-fails); fxfail "$d" "$P_REFUSED"
+GH_FIXTURES=$d tc 0 'DEPLOYS=0  # deploys nothing' "$FEAT" "gh pr merge 26 --merge $MH"
+GH_FIXTURES=$d tc 2 'DEPLOYS=1' "$FEAT" "gh pr merge 26 --merge $MH"
+# DEPLOYS=0 lifts only that query: an open gate still blocks.
+d=$(fx deploys-gate)
+fxset "$d" "$P_STATUS" "$(status_json success "gates: intent; base ${BASE_SHA:0:7}")"
+GH_FIXTURES=$d tc 2 'DEPLOYS=0' "$FEAT" "gh pr merge 26 --merge $MH"
 # A former setting no longer changes anything: the route decides, per pull request.
 tc 0 'ALLOW_PR_MERGE=0' "$FEAT" "gh pr merge 26 --merge $MH"
 GH_FIXTURES=$d tc 2 'ALLOW_PR_MERGE=1' "$FEAT" "gh pr merge 26 --merge $MH"

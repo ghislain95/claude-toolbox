@@ -20,8 +20,9 @@
 # refuses the merge if the head moves); the newest `merge-conditions` status of that commit was
 # posted by its workflow (github-actions[bot]) and is success with `gates: none`; the `base <sha7>`
 # it judged against is the default branch's current head; no other pull request carries the
-# `in-flight` label (issues API, every page); no open issue carries `deploy-refused` (a deploy the
-# deploy guard refused, not resolved yet). Any failed or late query, or no gh, blocks.
+# `in-flight` label (issues API, every page); when the project deploys (DEPLOYS=1, the default), no
+# open issue carries `deploy-refused` (a deploy the deploy guard refused, not resolved yet). Any
+# failed or late query, or no gh, blocks.
 # The branch is the one checked out where the command really runs: the tool call's cwd, then each
 # `cd`/`pushd`/`popd` and `git -C <dir>` (subshells restore the directory), and a
 # `git switch|checkout <branch>` earlier in the same command — to main at once, to another branch
@@ -82,11 +83,16 @@ END='([[:space:]]|[;&|)<>]|$)'
 #   ALLOW_PUSH              1 = agents push their branch; 0 = every git push is blocked (a human pushes,
 #                           e.g. no remote the agent may push to)
 #   MERGE_METHOD            squash | merge: the method of the merge route (default merge). Any other
-#                           value, rebase included, blocks every agent merge: the deploy guard needs
-#                           the default branch before the merge as one commit, which a rebase merge
-#                           does not leave.
+#                           value, rebase included, blocks every agent merge: squash and merge leave
+#                           each pull request as one commit on the default branch (its first parent
+#                           the branch before the merge, reverted at once); a rebase merge spreads it
+#                           over rewritten commits with no such boundary (and, when the project
+#                           deploys, the deploy guard needs that one commit).
 #   ALLOW_FORCE_WITH_LEASE  1 = `git push --force-with-lease` allowed to a non-protected branch;
 #                           0 (default) = blocked like any force-push
+#   DEPLOYS                 1 (default, also when absent) = a push to the default branch deploys: the
+#                           merge route blocks while an issue labelled deploy-refused is open;
+#                           0 = the project deploys nothing, that query is skipped
 #   A former ALLOW_PR_MERGE line is ignored: whether the agent merges is decided per pull request.
 conf() {
   local v
@@ -96,9 +102,11 @@ conf() {
 }
 PROTECTED_BRANCHES=$(conf PROTECTED_BRANCHES); ALLOW_PUSH=$(conf ALLOW_PUSH)
 MERGE_METHOD=$(conf MERGE_METHOD); ALLOW_FORCE_WITH_LEASE=$(conf ALLOW_FORCE_WITH_LEASE)
+DEPLOYS=$(conf DEPLOYS)
 [[ "$PROTECTED_BRANCHES" =~ ^[A-Za-z0-9._/|-]+$ ]] || PROTECTED_BRANCHES='main|master'
 [ "$ALLOW_PUSH" = 0 ] || ALLOW_PUSH=1
 [ "$ALLOW_FORCE_WITH_LEASE" = 1 ] || ALLOW_FORCE_WITH_LEASE=0
+[ "$DEPLOYS" = 0 ] || DEPLOYS=1
 [ -n "$MERGE_METHOD" ] || MERGE_METHOD=merge
 [[ "$MERGE_METHOD" =~ ^[a-z]{1,16}$ ]] || MERGE_METHOD=invalid
 # The labels and statuses the merge route reads (dev-factory: merge-conditions.yml, delivery steps).
@@ -676,7 +684,7 @@ check_gh_merge() {
   fi
   case "$MERGE_METHOD" in
     squash|merge) ;;
-    *) block "MERGE_METHOD=$MERGE_METHOD in block-git-writes.conf is neither squash nor merge (rebase is refused: the deploy guard needs the default branch before the merge as one commit): no agent merge until it is fixed" ;;
+    *) block "MERGE_METHOD=$MERGE_METHOD in block-git-writes.conf is neither squash nor merge (rebase is refused: each pull request lands as one commit on the default branch): no agent merge until it is fixed" ;;
   esac
   [ "$methods" = 1 ] && [ "$method" = "$MERGE_METHOD" ] || block "merge with the project's method only: gh pr merge <n> --$MERGE_METHOD --match-head-commit <sha>"
   [[ "$number" =~ ^[0-9]+$ ]] || block "name the pull request by its number: gh pr merge <n> --$MERGE_METHOD --match-head-commit <sha>"
@@ -773,7 +781,9 @@ verify_merge() {
     || fail_closed "the pull requests in flight"
   [ -z "$others" ] || block "another change is in flight ($others carries the $IN_FLIGHT_LABEL label): wait until it is verified in production or rolled back"
   # A refused deploy left on the default branch would ship with the next merge: no agent merge while
-  # its issue is open (the owner resolves it and closes the issue).
+  # its issue is open (the owner resolves it and closes the issue). A project that deploys nothing
+  # (DEPLOYS=0) has no deploy guard, so no such issue: nothing to ask.
+  [ "$DEPLOYS" = 1 ] || return 0
   out=$(gh_query "$dir" api --paginate "repos/$slug/issues?labels=$DEPLOY_REFUSED_LABEL&state=open&per_page=100") \
     || fail_closed "the open deploy refusals"
   others=$(printf '%s' "$out" | jq -rs \

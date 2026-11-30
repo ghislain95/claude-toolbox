@@ -19,19 +19,19 @@ This document describes how to run a **product team** carried entirely by Claude
 
 | Agent | When to invoke it | Typical tools |
 |---|---|---|
-| **product-owner** | Frame a new business need, write a user story, prioritise, identify product impacts | Read, Grep, Glob, WebFetch, Edit, Write (`proposal.md`), Bash (read-only) |
-| **architect** | Design a cross-cutting feature: spec deltas + `design.md`, adversarial pass, ADR if structural | Read, Grep, Glob, Edit, Write (change artifacts, ADR), Bash (read-only) |
+| **product-owner** | Write the proposal of a framed need (user story, impacts, non-goals) and its classification | Read, Grep, Glob, WebFetch, Edit, Write (`proposal.md`, `classification.yaml`), Bash (read-only), Skill |
+| **architect** | Adversarial pass, then design: spec deltas + `design.md`, ADR if structural | Read, Grep, Glob, Edit, Write (change artifacts, ADR), Bash (read-only), Skill |
 <!-- sdd:each module -->
-| **{{MODULE_NAME}}-dev** | Implement in `{{MODULE_PATH}}` ({{MODULE_STACK}}) following its `CODING_RULES.md` | Read, Edit, Write, Bash, Grep, Glob |
+| **{{MODULE_NAME}}-dev** | Implement in `{{MODULE_PATH}}` ({{MODULE_STACK}}) following its `CODING_RULES.md` | Read, Edit, Write, Bash, Grep, Glob, Skill |
 <!-- sdd:endeach -->
 <!-- sdd:if multi-module -->
-| **full-stack-dev** | Small feature touching two modules as one coherent batch | All |
+| **full-stack-dev** | Small feature touching two modules as one coherent batch | Read, Edit, Write, Bash, Grep, Glob, Skill |
 <!-- sdd:endif -->
-| **code-reviewer** | Review of a PR / a diff: strict, line by line, no praise | Read, Grep, Bash (git diff, checks) |
-| **tester** | Write / complete tests (each module's tools: `<module>/docs/TESTING_STRATEGY.md`) | Read, Edit, Write, Bash |
-| **doc-writer** | Update the docs after a feature (READMEs, `docs/`) | Read, Edit, Write |
+| **code-reviewer** | Review of a PR / a diff: strict, line by line, no praise | Read, Grep, Bash (git diff, checks), Skill |
+| **tester** | Write / complete tests (each module's tools: `<module>/docs/TESTING_STRATEGY.md`) | Read, Edit, Write, Bash, Skill |
+| **doc-writer** | Update the docs after a feature (READMEs, `docs/`) | Read, Edit, Write, Grep, Glob, Skill |
 <!-- sdd:if devops -->
-| **devops** | CI, containers, build/deployment scripts, secrets | Read, Edit, Write, Bash |
+| **devops** | CI, containers, build/deployment scripts, secrets | Read, Edit, Write, Bash, Grep, Glob, Skill |
 <!-- sdd:endif -->
 
 **All agents run on `model: {{AGENT_MODEL}}`**, written explicitly in each file rather than inherited from the session: a session started on a cheaper model does not silently degrade an agent. The tools and skills available as backup are catalogued in [`docs/AGENT_TOOLBOX.md`](docs/AGENT_TOOLBOX.md).
@@ -46,8 +46,9 @@ contract handed from one agent to the next.
 
 ```
 0. main session      ← /opsx:new: grilling with the owner until the decisions are settled
-1. product-owner     ← proposal.md from those decisions (intent, scope, non-goals)
-1b. architect        ← adversarial pass on the proposal, if the change is structural
+1. product-owner     ← proposal.md + classification.yaml from those decisions
+1b. architect        ← adversarial pass on both, always, scaled to the change (CLAUDE.md §3)
+1c. framing merge    ← docs/<id>-framing branch<!-- sdd:if github --> and pull request<!-- sdd:endif -->; the owner's merge is the approval
 2. architect         ← /opsx:ff: spec deltas + design.md + tasks
 3. <module>-dev      ← /opsx:apply: the module's tasks<!-- sdd:if multi-module --> (modules in parallel once the contract is stable)<!-- sdd:endif -->
 <!-- sdd:if devops -->
@@ -64,9 +65,17 @@ contract handed from one agent to the next.
                        (merge-conditions success, gates: none, checked by the hook on GitHub) and
                        labels it in-flight in the same command; an open gate → the owner merges,
                        the agent then labels it
+<!-- sdd:endif -->
+<!-- sdd:if github deploys -->
 9. verification      ← the session that merged: probes of .sdd/deployment.yaml + the change's checks,
                        until the next run of each scheduled job the diff touches; failed → platform
                        rollback, revert PR (revert/<id>), alert to the owner, fix change
+<!-- sdd:endif -->
+<!-- sdd:if github !deploys -->
+9. verification      ← the session that merged: the change's post-merge checks on the updated default
+                       branch; failed → revert PR (revert/<id>), alert to the owner, fix change
+<!-- sdd:endif -->
+<!-- sdd:if github -->
 10. PR 2 (archive)   ← <type>/<id>-archive: /opsx:archive, post-archive (roadmap, doc-writer — docs/
                        does not contradict the merged specs; glossary — or "no doc impact", `## Purpose`
                        of the touched specs, fixed by the session that archives<!-- sdd:if graphify -->, graph refresh<!-- sdd:endif -->),
@@ -82,8 +91,8 @@ contract handed from one agent to the next.
 <!-- sdd:endif -->
 ```
 
-The reference cycle is in [`CLAUDE.md` §3](CLAUDE.md)<!-- sdd:if github -->; the specs only receive behaviour verified in
-production: `/opsx:archive` happens in a second pull request, after the post-deploy verification of
+The reference cycle is in [`CLAUDE.md` §3](CLAUDE.md)<!-- sdd:if github -->; the specs only receive verified behaviour:
+`/opsx:archive` happens in a second pull request, after the post-merge verification of
 the first ([`docs/OPENSPEC_GUIDE.md`](docs/OPENSPEC_GUIDE.md) §8)<!-- sdd:endif --><!-- sdd:if !github -->; `/opsx:archive` only happens **after**
 the implementation commit, and the merge only after the archive<!-- sdd:endif -->.
 
@@ -121,8 +130,9 @@ Each agent implicitly inherits `CLAUDE.md` and the `CODING_RULES.md` of the modu
 - **Git**: agents work on a branch following [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) §2; **no agent** commits or pushes on
   `{{DEFAULT_BRANCH}}`, force-pushes or rewrites history. The hook
   [`.claude/hooks/block-git-writes.sh`](.claude/hooks/block-git-writes.sh) enforces it, sub-agents
-  included. A sub-agent dispatched for a slice only commits if its brief asks it to;
-  otherwise the main agent commits after the review.
+  included. During `/opsx:apply`, the main session commits each task group once its tests are
+  green, before the review harness (which reviews commits); a sub-agent dispatched for a slice
+  commits only if its brief asks it to.
 - Every agent that modifies code ends by running the module's checks, **the same as CI**:
 <!-- sdd:each module -->
   - `{{MODULE_PATH}}`: `{{MODULE_CHECK}}`

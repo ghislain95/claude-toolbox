@@ -88,8 +88,44 @@ ARCHIVE_FOLDER = re.compile(r"^\d{4}-\d{2}-\d{2}-(.+)$")
 # A change delivered in several pull requests names each lot `<type>/<id>/<lot>`: the segment after the id
 # is ignored, so it can never be read as another change's id.
 BRANCH_SUFFIX = re.compile(r"-(?:framing(?:-\d+)?|archive)$")
-# Besides the moved change folder, what an archive pull request may touch.
-ARCHIVE_ALLOWED = ("openspec/specs/**", "docs/**", "ROADMAP.md", "BACKLOG.md")
+# Prose — what a docs pull request touches only, and an archive pull request besides its moved change
+# folder — is an ALLOWLIST: a regular Markdown file (`.md`; `.mdx` is code) on a documentation path,
+# none of the files below, holding no code (`PROSE_CODE`). Paths are compared in lower case.
+PROSE_SUFFIX = ".md"
+PROSE_PATHS = (
+    "docs/**",
+    "**/docs/**",  # a module's docs
+    "readme.md",
+    "**/readme.md",
+    "changelog.md",
+    "**/changelog.md",
+)
+# Never prose, although on a documentation path: everything under openspec/ (specs and changes move
+# through a change), hidden files and folders (tool and agent configuration), the agents' instructions
+# and skills, and the kit's own rule files (they steer what agents do and how they merge).
+NOT_PROSE = (
+    "openspec/**",
+    "**/.*",
+    "**/.*/**",
+    "**/claude.md",
+    "**/claude.local.md",
+    "**/agents.md",
+    "**/gemini.md",
+    "**/skill.md",
+    "docs/contributing.md",
+    "docs/openspec_guide.md",
+    "docs/agent_toolbox.md",
+    "docs/graphify.md",
+)
+# A line a site generator compiles (MDX's `import` / `export`, lower case as MDX writes them; a `<script`
+# tag in any case, e.g. VitePress's `<script setup>`), searched in the whole file as merged, not only in
+# the added lines: an edit inside an existing script block adds no such line, and is code all the same.
+PROSE_CODE = re.compile(r"^\s*(?:import|export)\b|(?i:<script)", re.MULTILINE)
+# Besides the moved change folder and prose, what an archive pull request may touch: the synced specs,
+# and raster images under the root `docs/` (an SVG can carry a script). Never code, never gate machinery.
+ARCHIVE_SPECS = "openspec/specs/**"
+ARCHIVE_DOCS = "docs/**"
+DOC_IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".webp")
 # Labels that replace the gates in the description.
 LABEL_ONLY = ("framing", "unclassified", "invalid")
 REVIEW_STATUSES = ("review-harness", "opsx-verify")
@@ -163,6 +199,21 @@ def filter_includes(patterns, path: str) -> bool:
         elif glob_match(pattern, path):
             included = True
     return included
+
+
+def content_reads(paths, path: str) -> bool:
+    """Whether a content trigger whose `paths` are these reads `path`.
+
+    No `paths`: every file. Otherwise GitHub's ordered filter (`filter_includes`: the last glob that
+    matches decides, `!glob` excludes), e.g. `[ 'web/src/**', '!web/src/**/*.test.ts' ]`. A list of
+    exclusions only starts from every file — `[ '!tests/**' ]` reads every file but the tests —, never
+    from none, which would silently switch the trigger off.
+    """
+    if not paths:
+        return True
+    if all(glob.startswith("!") for glob in paths):
+        paths = ["**", *paths]
+    return filter_includes(paths, path)
 
 
 # Control characters (and Unicode line breaks) have no business in a file name: they hide a path from
@@ -344,8 +395,11 @@ def load_triggers(text):
             except re.error as exc:
                 errors.append(f"{where}.pattern: invalid regex ({exc})")
                 continue
+            content_paths = _string_list(item.get("paths"), f"{where}.paths", errors)
+            if "!" in content_paths:
+                errors.append(f"{where}.paths: `!` excludes the glob that follows it, none does")
             triggers[gate]["content"].append({
-                "paths": _string_list(item.get("paths"), f"{where}.paths", errors),
+                "paths": content_paths,
                 "pattern": item["pattern"],
                 "regex": regex,
             })
@@ -640,9 +694,84 @@ def is_framing(change: str, entries) -> bool:
     )
 
 
-def is_archive(change: str, entries) -> bool:
-    """Moves `openspec/changes/<change>/` into ONE archive folder of that change, nothing else but
-    `ARCHIVE_ALLOWED`."""
+def _machinery(path: str, machinery) -> bool:
+    return any(glob_match(glob, path) for glob in machinery)
+
+
+def _entry_mode(entry) -> str:
+    """The mode of the file the entry leaves (the deleted one's for a deletion)."""
+    return entry.old_mode if entry.status == "D" else entry.new_mode
+
+
+def _regular_file(entry) -> bool:
+    """A regular, non-executable file once the pull request is merged (a deleted one may have been
+    executable): never a symlink, a submodule or a script."""
+    return _entry_mode(entry) == "100644" or (entry.status == "D" and entry.old_mode == "100755")
+
+
+def prose_path(entry, machinery) -> bool:
+    """Whether the entry may be prose by its path and mode: a regular `.md` file on a `PROSE_PATHS` path,
+    outside `NOT_PROSE` and the gate machinery (`machinery`: the built-in globs plus the project's own).
+    Its content is judged by `is_prose`."""
+    lowered = entry.path.lower()
+    return (lowered.endswith(PROSE_SUFFIX) and _regular_file(entry)
+            and any(glob_match(glob, lowered) for glob in PROSE_PATHS)
+            and not any(glob_match(glob, lowered) for glob in NOT_PROSE)
+            and not _machinery(entry.path, machinery))
+
+
+def prose_texts(repo: str, head: str, entries, machinery) -> dict:
+    """{path: content at `head`} of the entries `prose_path` accepts and the pull request does not delete."""
+    return {entry.path: show_file(repo, head, entry.path) for entry in entries
+            if entry.status != "D" and prose_path(entry, machinery)}
+
+
+def is_prose(entry, machinery, texts) -> bool:
+    """`prose_path`, and the file as merged holds no `PROSE_CODE` line (`texts`: from `prose_texts`).
+    A deletion of a prose path is prose."""
+    if not prose_path(entry, machinery):
+        return False
+    if entry.status == "D":
+        return True
+    text = texts.get(entry.path)
+    return text is not None and PROSE_CODE.search(text) is None
+
+
+def is_docs(entries, machinery, texts) -> bool:
+    """A docs pull request: it touches at least one file and only prose (`is_prose`) — no code, no spec,
+    no change folder, no gate machinery. A file renamed into prose is not: its deletion is not prose."""
+    return bool(entries) and all(is_prose(entry, machinery, texts) for entry in entries)
+
+
+def docs_gates(hits) -> list:
+    """The gates of a docs pull request: those its trigger hits open (a user-facing text under an intent
+    path, a published file under an irreversible one…), none when nothing hits.
+
+    There is no classification to declare a gate or waive a hit, so a hit is neither waived nor
+    unaccounted: as for an unclassified pull request, the gate it opens makes the merge the owner's,
+    and `gates: none` — the agent's route — is reported only when no trigger hits. A hit is never
+    counted unaccounted: that would fail the check, and make the deploy guard (which recomputes this
+    verdict and never enforces gates) refuse a merge the owner made on purpose. Gate machinery is never
+    a docs pull request at all (`prose_path`).
+    """
+    return [gate for gate in GATES if any(hit["gate"] == gate for hit in hits)]
+
+
+def _archive_extra(entry, machinery, texts) -> bool:
+    """Whether an archive pull request may touch this file besides its change folder's move: the synced
+    specs, prose (`is_prose`: module docs, package READMEs, docs/ROADMAP.md…), or a raster image under
+    the root `docs/` — never code, never gate machinery."""
+    if _machinery(entry.path, machinery):
+        return False
+    if glob_match(ARCHIVE_SPECS, entry.path) or is_prose(entry, machinery, texts):
+        return True
+    lowered = entry.path.lower()
+    return glob_match(ARCHIVE_DOCS, lowered) and lowered.endswith(DOC_IMAGE_SUFFIXES) and _regular_file(entry)
+
+
+def is_archive(change: str, entries, machinery=DEFAULT_MACHINERY, texts=None) -> bool:
+    """Moves `openspec/changes/<change>/` into ONE archive folder of that change, and touches nothing
+    else but what `_archive_extra` allows."""
     prefix = f"{CHANGES_DIR}{change}/"
     moved_out = False
     folders = set()
@@ -655,7 +784,7 @@ def is_archive(change: str, entries) -> bool:
             if entry.status == "D" or not _archive_folder_of(entry.path, change):
                 return False
             folders.add(_archive_folder(entry.path))
-        elif not any(glob_match(glob, entry.path) for glob in ARCHIVE_ALLOWED):
+        elif not _archive_extra(entry, machinery, texts or {}):
             return False
     return moved_out and len(folders) == 1
 
@@ -794,8 +923,7 @@ def revert_gates(classification, hits, in_flight: bool) -> list:
 
 def needs_lines(triggers, path: str) -> bool:
     """Whether a content trigger reads `path`."""
-    return any(not content["paths"] or any(glob_match(glob, path) for glob in content["paths"])
-               for gate in GATES for content in triggers[gate]["content"])
+    return any(content_reads(content["paths"], path) for gate in GATES for content in triggers[gate]["content"])
 
 
 def compute_hits(triggers, files, lines_by_file, edits) -> list:
@@ -807,7 +935,7 @@ def compute_hits(triggers, files, lines_by_file, edits) -> list:
                     hits.append({"gate": gate, "trigger": glob, "file": path})
         for content in triggers[gate]["content"]:
             for path in sorted(lines_by_file):
-                if content["paths"] and not any(glob_match(glob, path) for glob in content["paths"]):
+                if not content_reads(content["paths"], path):
                     continue
                 for number, text in lines_by_file[path]:
                     if content["regex"].search(text):
@@ -882,6 +1010,8 @@ def match(repo: str, base: str, head: str, branch=None, lookup=None) -> dict:
     lines_by_file = {entry.path: added_lines(repo, merge_base, head_sha, entry.path) for entry in entries
                      if entry.status != "D" and needs_lines(triggers, entry.path)}
     hits = compute_hits(triggers, files, lines_by_file, edits)
+    machinery = triggers["gate_machinery"]
+    texts = prose_texts(repo, head_sha, entries, machinery)
 
     classification = None
     if change:
@@ -916,8 +1046,13 @@ def match(repo: str, base: str, head: str, branch=None, lookup=None) -> dict:
         kind = "change"
         gates = ["invalid"]
     elif classification:
-        kind = "archive" if is_archive(change, entries) else "change"
+        kind = "archive" if is_archive(change, entries, machinery, texts) else "change"
         gates, unaccounted, waived = resolve_gates(kind, classification, hits)
+    elif change is None and is_docs(entries, machinery, texts):
+        # Prose only, outside any change: no review status needed (there is no change to review), the
+        # required CI still is. `gates: none` unless a trigger hits (`docs_gates`).
+        kind = "docs"
+        gates = docs_gates(hits)
     else:
         kind = "unclassified"
         gates = ["unclassified"]

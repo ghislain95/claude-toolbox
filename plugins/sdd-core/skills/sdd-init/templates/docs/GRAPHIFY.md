@@ -87,8 +87,8 @@ agent** on code, remind it to query the graph **in the dispatch prompt**: its
 definition already says so, but the prompt is the only reliable lever. An agent that must run these
 commands needs the `Bash` tool.
 
-**Recommended per-dev safety net**: `graphify hook install` (local, uncommitted — `.git/hooks/` is
-not shared, so each developer runs it once; `graphify hook status` to check) rebuilds the graph
+**Per-dev safety net**: `graphify hook install` (local, uncommitted — `.git/hooks/` is not shared,
+so each developer runs it once; `graphify hook status` to check<!-- sdd:if graphify-hooks -->; installed on the machine that ran the setup<!-- sdd:endif -->) rebuilds the graph
 incrementally after each commit or checkout, AST only so no API cost. It comes on top of the three points above without replacing them: it does not cover the
 `--force` after deletions.
 

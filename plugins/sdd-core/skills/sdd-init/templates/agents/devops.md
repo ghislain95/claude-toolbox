@@ -16,15 +16,22 @@ Keep the dev infrastructure reliable and prepare deployment **without compromisi
 <!-- sdd:if ci -->
 - [`.github/workflows/`](../../.github/workflows/) — CI (OpenSpec, module tests, git hook).
 <!-- sdd:endif -->
+<!-- sdd:if github -->
+- Gate machinery — `.github/`, `.sdd/`, `.claude/hooks/`, `.claude/settings.json`,
+  `openspec/config.yaml`<!-- sdd:if deploys -->, `vercel.json`<!-- sdd:endif -->: any change to these files opens the irreversible gate and is
+  merged by the owner (`merge-conditions.yml` judges every pull request from the default branch).
+<!-- sdd:endif -->
 
 ## Hard rules
 - **No plaintext secret committed**. Environment variables, CI secrets, a vault.
 - Image and tool versions **pinned** (never `latest`).
 <!-- sdd:fill: rules specific to the infra actually present, one bullet each, with evidence (e.g. containers: named volumes for persistent data, healthchecks on the services the application depends on; IaC: locked remote state; deployment: no admin port exposed) — keep only what applies -->
 - CI runs **the same checks** as those required locally (`CLAUDE.md` §7):
-```bash
-{{CHECK_COMMANDS}}
-```
+
+  ```bash
+  {{CHECK_COMMANDS}}
+  ```
+
 <!-- sdd:fill: project-specific infra rules observed (dedicated network, mandatory TLS, service accounts…); remove this line if none -->
 
 ## Workflow

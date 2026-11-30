@@ -49,7 +49,7 @@ What fires at each step of the cycle, once a project is set up:
 | Design (`/opsx:ff`) | — | `architect`, with `codebase-design` on a structural change |
 | Implementation (`/opsx:apply`) | routing to the dev agents | dev agents: `test-driven-development`, `systematic-debugging`, `verification-before-completion`; `tester` |
 | Review | `/sdd-core:review-harness` and its angles | `code-reviewer` (conventions angle), verifiers, dev agents for the fixes |
-| Verify, QA | `/opsx:verify`; `/local-qa:qa-prepare` proposed when the intent gate is open | — |
+| Verify, QA | `/opsx:verify`; `/local-qa:qa-prepare` run by the agent when the intent gate is open | — |
 | Archive, post-archive | `/opsx:archive`; `improve-codebase-architecture` proposed after five archived changes; `retro` proposed after a painful review | `doc-writer` |
 | Any time | `/handoff:handoff` proposed before a heavy phase or when the context gets heavy | — |
 
@@ -64,7 +64,7 @@ Generic process skills that would compete with the cycle (`superpowers:brainstor
 | Skill | Mode | What it does | When |
 |---|---|---|---|
 | `/sdd-core:sdd-init` | manual | Reverse-documents the project's code, then generates `CLAUDE.md`, the agents, the OpenSpec rules, the git hook and the CI from what it proved. `--refresh` brings a project up to the latest kit, keeping local edits | Once per project; again after each kit update |
-| `/sdd-core:review-harness` | auto (a task of every change) | Full review of an implemented change: angles chosen from the diff, every BLOCKER/MAJOR checked by an agent that tries to refute it, three fix rounds at most, report in `review.md` | After `/opsx:apply`, before `/opsx:verify` |
+| `/sdd-core:review-harness` | auto (a task of every change) | Full review of an implemented change: angles chosen from the diff, every BLOCKER/MAJOR checked by an agent that tries to refute it, fix rounds until no BLOCKER/MAJOR is left (escalated after two rounds without progress, six at most), report in `review.md` | After `/opsx:apply`, before `/opsx:verify` |
 | `review-*` (8 angles) | internal | Briefs the harness hands to its agents: spec conformance, conventions, bugs, tests, sourced claims, security, performance, interface | Run by the harness only |
 | `sdd-core:domain-modeling` | auto | Challenges domain terms against `docs/GLOSSARY.md`, proposes the canonical one, updates the glossary once you decide | Framing, design, a new or conflicting term |
 | `sdd-core:codebase-design` | auto | Deep modules, seams, dependency categories, "design it twice" | `architect` on a structural change |
@@ -103,7 +103,7 @@ both folders.
 
 | Skill | Mode | What it does | When |
 |---|---|---|---|
-| `/local-qa:qa-prepare <id>` | proposed | Local environment for a change beside the other projects' services (reuses what is compatible, starts the rest on free ports, its own database when the change migrates) and a QA brief: link, 3 to 6 gestures, before/after captures. `--cleanup` stops only what it started | A change that alters what the user sees or does (intent gate) |
+| `/local-qa:qa-prepare <id>` | auto (intent gate open) | Local environment for a change beside the other projects' services (reuses what is compatible, starts the rest on free ports, its own database when the change migrates) and a QA brief: link, 3 to 6 gestures, before/after captures. `--cleanup` stops only what it started | A change that alters what the user sees or does (intent gate) |
 
 ### `sdd-ui` — optional, for projects with a web interface
 
