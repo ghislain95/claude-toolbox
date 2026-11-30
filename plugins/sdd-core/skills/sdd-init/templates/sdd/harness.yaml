@@ -2,13 +2,14 @@
 # Schema and defaults: the sdd-core plugin's skills/review-harness/HARNESS_CONFIG.md.
 # Part of the gate machinery: a pull request that changes this file is merged by the owner.
 
+# No wall-clock limit; fix rounds go on while they lower the open BLOCKER/MAJOR count, stop after two
+# rounds in a row without progress, and never exceed max_rounds.
 budget:
-  minutes: 90
-  agent_runs: 30
+  agent_runs: 60
   effort: high
   heavy_builds: 1
   bug_hunt_level: medium
-  rounds: 3
+  max_rounds: 6
 
 # Conditional angles and the diff globs that select them; a missing key takes the default globs of
 # HARNESS_CONFIG.md, `[]` turns the angle off. The other angles always run.
@@ -16,5 +17,12 @@ angles:
   # sdd:fill: security, performance and interface globs of this project (interface: [] without a UI module)
 
 # Commands proven during the reverse-documentation, written exactly as run (schema: HARNESS_CONFIG.md).
+# Multi-module repository: a command may be a map module path → command; only the modules the diff
+# touches run, each in its own folder, one after the other. Example:
+#   tests:
+#     run:
+#       backend: "./mvnw -B test"
+#       frontend: "pnpm -r test"
+#     mutation: null
 mechanical:
   # sdd:fill: conventions, tests (run, mutation or null), security, performance and interface commands

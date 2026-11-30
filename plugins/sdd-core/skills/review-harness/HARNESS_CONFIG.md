@@ -7,13 +7,12 @@ changes it opens the irreversible gate and is merged by the owner, never by an a
 ## Schema
 
 ```yaml
-budget:
-  minutes: 90            # wall-clock limit for the whole run on one change
-  agent_runs: 30         # every dispatched agent and every forked skill counts (SKILL.md §6)
+budget:                  # no wall-clock limit: the duration is only reported
+  agent_runs: 60         # the only cost guard; every dispatched agent and forked skill counts (SKILL.md §6)
   effort: high           # highest agent effort the harness uses: medium | high
   heavy_builds: 1        # heavy builds (full suite, mutation, bundle) running at once
   bug_hunt_level: medium # level given to /code-review: low | medium | high
-  rounds: 3              # fix rounds before escalating to the owner
+  max_rounds: 6          # backstop; rounds stop earlier after two consecutive without progress (SKILL.md §4)
 
 angles:                  # conditional angles only; a missing key = the default globs below; [] = off;
                          # keys for always-on angles are ignored
@@ -26,7 +25,7 @@ mechanical:              # omit a key when the tooling is absent
     - "./mvnw -q test -Dtest=ArchitectureTest"
     - "npm run lint"
   tests:                 # map
-    run: "npm test"      # the changed modules' test command
+    run: "npm test"      # the changed modules' test command, or a module map (below)
     mutation: null       # command with {files}, e.g. "npx stryker run --mutate {files}"; null = absent
   security:              # list of commands
     - "npm audit --omit=dev --audit-level=high"
@@ -37,12 +36,32 @@ mechanical:              # omit a key when the tooling is absent
   interface: []          # list of commands (accessibility linter, component or snapshot tests)
 ```
 
+- **Module map** (multi-module repository): wherever the schema takes a command or a list of
+  commands (`conventions`, `tests.run`, `tests.mutation`, `security`, `interface`), it may instead take
+  a map `module path → command` (or list of commands). Only the modules the diff touches run: a module
+  is touched when a changed path starts with `<module path>/` (`.` = the repository root, always
+  touched). Each command runs with its module folder as working directory, one module after the other
+  (`budget.heavy_builds`); untouched modules are reported as skipped. A `performance` entry takes an
+  optional `module: <path>` with the same rule. The single-command form stays valid.
+
+  ```yaml
+  mechanical:
+    tests:
+      run:
+        backend: "./mvnw -B test"        # runs only when a changed path starts with backend/
+        frontend: "pnpm -r test"
+      mutation: null
+  ```
 - `{files}` is replaced with the changed files the command applies to: those under the path the
-  command works on (for a multi-module project, the module's folder).
+  command works on (for a module map, the module's changed files, relative to its folder).
 - `budget.agent_runs` should cover at least the selected angles + one fork per forking angle (`bugs`
   forks `code-review`, `security` forks `security-review`) + 1 verifier for the first pass, plus
-  `rounds` × (1 developer + the re-run angles + their forks + 1 verifier). `sdd-init` writes 30, enough for three
-  rounds on a typical change.
+  per fix round 1 developer + the re-run angles + their forks + 1 verifier (about 8). `sdd-init` writes
+  60, enough for `max_rounds` (6) on a typical change with `security` selected.
+- Fix rounds continue while each one lowers the open count of confirmed BLOCKER and MAJOR findings;
+  two consecutive rounds without progress, or `max_rounds`, stop them and escalate (SKILL.md §4).
+- Legacy keys: `minutes` is ignored; `rounds` is read as `max_rounds` (when `max_rounds` is absent).
+  The report says so.
 - `effort` uses the agent effort vocabulary; `bug_hunt_level` uses `/code-review`'s levels. They are
   independent: a `high` effort agent may run `/code-review` at `medium`.
 
