@@ -19,9 +19,10 @@
 # Safety: `pull_request_target`, `workflow_run`, `status` and `push` all run the definition on the
 # default branch, so a pull request cannot edit the definition of this check; it can overwrite its
 # result (a workflow the pull request adds posts as the same github-actions[bot], and the agent's token
-# can post any status). The status guards against mistakes only: the deploy guard recomputes the
-# verdict server-side and never reads it. The job checks out the default branch only and fetches the
-# pull request head as data: its files are read with git, nothing from it is executed.
+# can post any status). The status guards against mistakes only: when the project deploys, the deploy
+# guard recomputes the verdict server-side and never reads it (a project that deploys nothing has no
+# such second check). The job checks out the default branch only and fetches the pull request head
+# as data: its files are read with git, nothing from it is executed.
 # Matcher, schemas and tests: .sdd/bin/merge_conditions.py, docs/OPENSPEC_GUIDE.md.
 name: Merge conditions
 
