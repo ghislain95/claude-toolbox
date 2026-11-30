@@ -484,6 +484,108 @@ class MatcherTest(unittest.TestCase):
         self.assertEqual((result["kind"], result["change"], result["gates"]), ("unclassified", None, ["unclassified"]))
         self.assertEqual(result["description"], "gates: unclassified")
 
+    def test_archive_with_module_docs_and_package_readmes(self):
+        self.approve(classification())
+        self.pull_request("chore/add-export-archive")
+        self.repo.move("openspec/changes/add-export", "openspec/changes/archive/2026-11-13-add-export")
+        self.repo.write("openspec/specs/export/spec.md", "# export\n")
+        self.repo.write("api/docs/export.md", "# Export\n")
+        self.repo.write("packages/ui/README.md", "# ui\n")
+        self.repo.write("docs/ROADMAP.md", "- [x] export\n")
+        self.repo.write("docs/diagrams/export.svg", "<svg/>\n")
+        self.repo.write("README.md", "project, with export\n")
+        result = self.match("chore/add-export-archive", tasks=None)
+        self.assertEqual((result["kind"], result["gates"], result["errors"]), ("archive", [], []))
+
+    def test_archive_carrying_code_or_gate_machinery_is_not_an_archive(self):
+        self.approve(classification())
+        self.pull_request("chore/add-export-archive")
+        for index, (path, content) in enumerate((("docs/conf.py", "print(1)\n"), ("api/docs/run.sh", "echo\n"),
+                                                 ("packages/ui/index.ts", "export {}\n"),
+                                                 (".github/README.md", "# ci\n"), (".sdd/notes.md", "x\n"),
+                                                 ("CLAUDE.md", "# rules\n"), ("requirements.txt", "requests\n"))):
+            with self.subTest(path=path):
+                self.repo.git("switch", "-q", "-C", "chore/add-export-archive", "main")
+                self.repo.move("openspec/changes/add-export", "openspec/changes/archive/2026-11-13-add-export")
+                self.repo.write(path, content)
+                self.assertNotEqual(self.match("chore/add-export-archive", tasks=None)["kind"], "archive", index)
+
+    # --- docs pull requests -----------------------------------------------------------------
+
+    def test_docs_pull_request(self):
+        self.pull_request("docs/fix-typos")
+        self.repo.write("README.md", "project, typo fixed\n")
+        self.repo.write("docs/guide.md", "# Guide\n")
+        self.repo.write("api/docs/usage.mdx", "# Usage\n")
+        self.repo.write("NOTES.txt", "notes\n")
+        result = self.match("docs/fix-typos", tasks=None)
+        self.assertEqual((result["kind"], result["change"], result["gates"], result["errors"]),
+                         ("docs", None, [], []))
+        self.assertEqual(result["description"], "gates: none")
+
+    def test_docs_deleting_prose_is_docs(self):
+        self.pull_request("docs/drop-readme")
+        self.repo.remove("README.md")
+        self.assertEqual(self.match("docs/drop-readme", tasks=None)["kind"], "docs")
+
+    def test_docs_touching_anything_but_prose_is_not_docs(self):
+        self.repo.write(".sdd/triggers.yaml", TRIGGERS + "    - 'tools/**'\n")
+        self.approve(classification())
+        self.pull_request("docs/guide")
+        for path in (".github/CONTRIBUTING.md", ".sdd/README.md", ".claude/agents/writer.md", "tools/RELEASE.md",
+                     "openspec/specs/export/spec.md", "openspec/changes/add-export/proposal.md", "src/app.py",
+                     "docs/diagram.svg", "CLAUDE.md", "web/AGENTS.md", "requirements.txt", "api/CMakeLists.txt"):
+            with self.subTest(path=path):
+                self.repo.git("switch", "-q", "-C", "docs/guide", "main")
+                self.repo.write("docs/guide.md", "# Guide\n")
+                self.repo.write(path, "text\n")
+                result = self.match("docs/guide", tasks=None)
+                self.assertNotEqual(result["kind"], "docs")
+                self.assertNotEqual(result["gates"], [])
+
+    def test_docs_executable_or_symlinked_is_not_docs(self):
+        self.pull_request("docs/guide")
+        self.repo.write("docs/run.md", "#!/bin/sh\n")
+        os.chmod(os.path.join(self.repo.path, "docs/run.md"), 0o755)
+        self.assertEqual(self.match("docs/guide", tasks=None)["kind"], "unclassified")
+        self.repo.git("switch", "-q", "-C", "docs/guide", "main")
+        os.makedirs(os.path.join(self.repo.path, "docs"), exist_ok=True)
+        os.symlink("../api/store.js", os.path.join(self.repo.path, "docs/store.md"))
+        self.assertEqual(self.match("docs/guide", tasks=None)["kind"], "unclassified")
+
+    def test_docs_hitting_a_trigger_reports_its_gate(self):
+        # No classification to waive or account for the hit: the gate makes it the owner's merge, never
+        # `gates: none`, and never unaccounted (the deploy guard would refuse the owner's merge).
+        self.pull_request("docs/copy")
+        self.repo.write("web/src/copy/en.md", "# Welcome\n")
+        self.repo.write("api/README.md", "call localStorage.setItem('k', v)\n")
+        result = self.match("docs/copy", tasks=None)
+        self.assertEqual((result["kind"], result["gates"], result["unaccounted"], result["errors"]),
+                         ("docs", ["intent"], [], []))
+        self.assertEqual(result["description"], "gates: intent")
+        self.assertEqual(sorted(hit["file"] for hit in result["hits"]), ["api/README.md", "web/src/copy/en.md"])
+
+    def test_content_trigger_paths_take_exclusions(self):
+        self.repo.write(".sdd/triggers.yaml", textwrap.dedent("""\
+            intent:
+              content:
+                - paths: [ 'web/**', '!web/**/*.test.ts' ]
+                  pattern: 'colorRamp'
+            irreversible:
+              content:
+                - paths: [ '!tests/**' ]
+                  pattern: 'localStorage\\.setItem'
+            """))
+        self.pull_request("fix/storage")
+        self.repo.write("tests/store.test.js", "localStorage.setItem('k', 1)\n")
+        self.repo.write("src/store.js", "localStorage.setItem('k', 1)\n")
+        self.repo.write("web/chart.test.ts", "colorRamp()\n")
+        self.repo.write("web/chart.ts", "colorRamp()\n")
+        result = self.match("fix/storage", tasks=None)
+        self.assertEqual(result["errors"], [])
+        self.assertEqual(sorted((hit["gate"], hit["file"]) for hit in result["hits"]),
+                         [("intent", "web/chart.ts"), ("irreversible", "src/store.js")])
+
     # --- the deploy guard's call ---------------------------------------------------------
 
     def run_main(self, *argv):
@@ -535,6 +637,10 @@ class SchemaTest(unittest.TestCase):
         _, errors = mc.load_triggers("intent:\n  paths: [ 3 ]\n  content:\n    - pattern: '('\nextra: 1\n")
         self.assertEqual(len(errors), 3, errors)
 
+    def test_bare_exclusion_in_content_paths_is_an_error(self):
+        _, errors = mc.load_triggers("intent:\n  content:\n    - { paths: [ 'web/**', '!' ], pattern: x }\n")
+        self.assertEqual(errors, ["triggers.yaml: intent.content[0].paths: `!` excludes the glob that follows it, none does"])
+
     def test_classification_requires_evidence(self):
         text = "change: x\nintent: {open: false}\nirreversible: {open: false, evidence: none}\n"
         result, errors = mc.load_classification(text, "x")
@@ -566,6 +672,17 @@ class GlobTest(unittest.TestCase):
     def test_negation_order(self):
         self.assertFalse(mc.filter_includes(["docs/**", "!docs/**/*.md"], "docs/a.md"))
         self.assertTrue(mc.filter_includes(["docs/**", "!docs/**/*.md", "docs/keep.md"], "docs/keep.md"))
+
+    def test_content_trigger_paths(self):
+        cases = [
+            ([], "any/file.py", True),
+            (["web/**"], "api/a.ts", False), (["web/**", "!web/**/*.test.ts"], "web/a.test.ts", False),
+            (["web/**", "!web/**/*.test.ts"], "web/a.ts", True),
+            (["!tests/**"], "tests/a.py", False), (["!tests/**"], "src/a.py", True),
+            (["!tests/**", "!**/*.md"], "docs/a.md", False), (["!tests/**", "!**/*.md"], "src/a.py", True),
+        ]
+        for paths, path, expected in cases:
+            self.assertEqual(mc.content_reads(paths, path), expected, (paths, path))
 
 
 # --- check -------------------------------------------------------------------------------------
@@ -778,10 +895,21 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(outcome["state"], "failure")
 
     def test_unclassified_needs_no_review_status_and_reports_its_gate(self):
-        sha = self.head({"docs/a.md": "x\n"}, branch="fix/typo", classified=False)
-        outcome = self.judge(sha, branch="fix/typo", runs=[run("always.yml", sha)])
+        sha = self.head({"src/app.py": "print(1)\n"}, branch="fix/typo", classified=False)
+        outcome = self.judge(sha, branch="fix/typo", runs=self.green_runs(sha))
         self.assertEqual((outcome["state"], outcome["description"]),
                          ("success", f"gates: unclassified; base {self.base7()}"))
+
+    def test_docs_needs_no_review_status_and_reports_no_gate(self):
+        sha = self.head({"docs/a.md": "x\n"}, branch="docs/typo", classified=False)
+        outcome = self.judge(sha, branch="docs/typo", runs=[run("always.yml", sha)])
+        self.assertEqual((outcome["state"], outcome["description"]), ("success", f"gates: none; base {self.base7()}"))
+
+    def test_docs_waits_for_its_required_workflows(self):
+        sha = self.head({"web/README.md": "x\n"}, branch="docs/web", classified=False)
+        outcome = self.judge(sha, branch="docs/web", runs=[run("always.yml", sha)])
+        self.assertEqual(outcome["state"], "pending")
+        self.assertEqual(outcome["description"], f"gates: none - no run of not-docs; no run of web; base {self.base7()}")
 
     def test_owner_merged_gate_is_success_with_its_gate(self):
         self.repo.write("openspec/changes/add-export/proposal.md", "# Proposal\n")
@@ -887,7 +1015,7 @@ class CheckTest(unittest.TestCase):
             (first, "pending", f"re-judging: main moved to {base7}"),
             (second, "pending", f"re-judging: main moved to {base7}"),
             (first, "success", f"gates: none; base {base7}"),
-            (second, "success", f"gates: unclassified; base {base7}"),
+            (second, "success", f"gates: none; base {base7}"),  # a docs pull request
         ])
 
     def test_crash_posts_an_error(self):
@@ -1232,13 +1360,14 @@ class DeployGuardTest(unittest.TestCase):
         self.repo.write("openspec/changes/add-export/proposal.md", "# Proposal\n")
 
     def merge(self, files, classification_text=None, removed=(), branch="feat/add-export", before_extra=None,
-              method="squash", base=True):
+              method="squash", base=True, tasks=True):
         """Base, pull request, merge (squash by default). Returns (before, merged, head)."""
         if base:
             self.repo.write("openspec/changes/add-export/classification.yaml", classification_text or classification())
             self.repo.commit("base")
         self.repo.git("switch", "-q", "-c", branch, "main")
-        self.repo.write("openspec/changes/add-export/tasks.md", f"- [x] {branch}\n")
+        if tasks:
+            self.repo.write("openspec/changes/add-export/tasks.md", f"- [x] {branch}\n")
         for path, content in files.items():
             self.repo.write(path, content)
         for path in removed:
@@ -1349,6 +1478,26 @@ class DeployGuardTest(unittest.TestCase):
         code, reason = self.guard(GuardStub([merged_pull(7, merged, head)], runs), merged, before)
         self.assertEqual((code, reason), (mc.GUARD_DEPLOY, f"deploy {merged[:7]}: #7 (change, gates: intent), "
                                                              f"required CI green on {head[:7]}"))
+
+    def test_merged_docs_pull_request_deploys(self):
+        before, merged, head = self.merge({"docs/guide.md": "# Guide\n"}, branch="docs/guide", tasks=False)
+        code, reason = self.guard(GuardStub([merged_pull(7, merged, head, branch="docs/guide")],
+                                            [run("always.yml", head)]), merged, before)
+        self.assertEqual((code, reason), (mc.GUARD_DEPLOY, f"deploy {merged[:7]}: #7 (docs, gates: none), "
+                                                             f"required CI green on {head[:7]}"))
+
+    def test_owner_merged_docs_hitting_a_trigger_deploys(self):
+        before, merged, head = self.merge({"web/src/copy.md": "# Copy\n"}, branch="docs/copy", tasks=False)
+        stub = GuardStub([merged_pull(7, merged, head, branch="docs/copy")],
+                         self.green(head) + [run("web.yml", head, run_id=3)])
+        self.assertEqual(self.guard(stub, merged, before),
+                         (mc.GUARD_DEPLOY, f"deploy {merged[:7]}: #7 (docs, gates: intent), required CI green on {head[:7]}"))
+
+    def test_docs_pull_request_without_its_required_ci_is_refused(self):
+        before, merged, head = self.merge({"web/README.md": "# Web\n"}, branch="docs/web", tasks=False)
+        stub = GuardStub([merged_pull(7, merged, head, branch="docs/web")], self.green(head))
+        code, reason = self.guard(stub, merged, before)
+        self.assertEqual((code, reason.rsplit(": ", 1)[-1]), (mc.GUARD_REFUSED, "no run of web"))
 
     def test_unaccounted_trigger_hit_is_refused(self):
         before, merged, head = self.merge({"db/migrations/V2__a.sql": "alter table t add c int;\n"})
