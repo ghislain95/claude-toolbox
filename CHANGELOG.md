@@ -5,6 +5,48 @@ users when the `version` in the plugin's `.claude-plugin/plugin.json` changes (s
 [`MAINTAINING.md`](MAINTAINING.md)). After updating the plugin, run `/sdd-core:sdd-init --refresh` in
 each installed project to bring its generated files up to date.
 
+## 0.8.0 — 2026-11-30
+
+Plugin: `sdd-core` 0.8.0. Fixes from the first adoption of the kit in a real project (WifiSense, 44
+issues reported; three left as known gaps in `MAINTAINING.md`). Projects need
+`/sdd-core:sdd-init --refresh`: templates, the hook, `.sdd/bin/` and `.sdd/harness.yaml` change.
+`.sdd/` and the hook are gate machinery, so the owner merges the refresh.
+
+### Changed
+- **The review harness has no time limit.** `budget.minutes` is gone (an existing key is ignored and
+  reported): in the pilot it stopped three reviews at 57 to 84 minutes with a third of its agent runs
+  used, and escalated purely technical findings. `budget.agent_runs` (default 60, was 30) is the only
+  cost guard. Fix rounds continue while each lowers the open BLOCKER/MAJOR count and escalate after
+  two rounds in a row without progress or `budget.max_rounds` (6; the old `rounds` key is read as
+  it). `mechanical` commands may be a map module → command, run only for the modules the diff
+  touches.
+- **`docs` pull requests.** A pull request that only changes prose (Markdown or plain text outside
+  `openspec/`, hidden folders, agent instructions and gate machinery) is judged `docs`,
+  `gates: none` unless a trigger hits: the agent merges it, no owner needed. Archive pull requests
+  may touch module docs, package READMEs and images under `docs/`. Content triggers accept `!`
+  exclusions.
+- **Projects that deploy nothing** get delivery docs without deploy guard, rollback or probes (the
+  post-merge verification runs the change's checks on the updated default branch), the `in-flight`
+  label they need, and a hook that skips the `deploy-refused` query (`DEPLOYS=0` in
+  `block-git-writes.conf`). Templates accept combined conditions (`sdd:if github !deploys`).
+- **`sdd-init`**: the working branch is cut from `origin/<default>` after a fetch (the pilot's local
+  `main` was 70 commits behind); each phase-2 option says its effect in one line and whether it binds
+  every developer; the adoption table is shown in the message and approved on its own; the
+  pre-flight checks `sdd-ui`, `frontend-design` and `wayfinder`, and offers PyYAML through `uv run`
+  or a PEP 668-safe pip command; `settings.json` is written before the hook's suite runs; `git diff
+  --check` only looks at the install's own lines; `ADR-000-template.md` is always written.
+- **Modules**: a module is a unit the CI builds and tests as one (a workspace with one test command
+  is one module); adoption keeps existing agent names; `sdd:if module.ui` / `module.migrations` give
+  each module agent only its own rules. `{{CHECK_COMMANDS}}` uses subshells.
+- **Translation**: the literals skills search for stay in English, one term per concept (French
+  defaults given), never a global search-and-replace.
+- **Agents**: `product-owner` writes the classification too, and `architect` challenges it before the
+  framing merge; `code-reviewer` reviews the branch's commits; `full-stack-dev` hands back instead of
+  "invoking" agents it cannot dispatch; tool lists include `Skill`; the routing table lives only in
+  `CLAUDE.md` §8; commit timing during apply is stated once (per task group, before the harness).
+- `revert` commit type; the merge call wording; `local-qa:qa-prepare` is run by the agent at the
+  intent gate, not merely proposed; the kit no longer names other projects.
+
 ## 0.7.0 — 2026-11-26
 
 Plugins: `sdd-core` 0.7.0, `handoff` 0.3.0, `wayfinder` 0.2.0. Projects need `/sdd-core:sdd-init --refresh`

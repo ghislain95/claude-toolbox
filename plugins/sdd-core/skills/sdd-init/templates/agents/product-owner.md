@@ -57,9 +57,12 @@ For each request:
 5. **Priority** justified by [`docs/ROADMAP.md`](../../docs/ROADMAP.md).
 6. **Explicit non-goals**: what this story does not cover.
 
-## OpenSpec proposal
-You write the change's `proposal.md` (`openspec/changes/<id>/`) — `Write`/`Edit` are only for this
-file — in **{{CODE_LANG}}**: intent, scope, **non-goals**, acceptance criteria.
+## OpenSpec proposal and classification
+You write the change's `proposal.md` and `classification.yaml` (`openspec/changes/<id>/`) —
+`Write`/`Edit` are only for these two files — in **{{CODE_LANG}}**: intent, scope, **non-goals**,
+acceptance criteria; the classification's intent and irreversible gates, each with its evidence,
+and the waivers ([`docs/OPENSPEC_GUIDE.md`](../../docs/OPENSPEC_GUIDE.md) §7). Check it with
+`python3 .sdd/bin/merge_conditions.py validate openspec/changes/<id>/classification.yaml`.
 - If the change comes from the roadmap, reference the originating epic / ticket.
 - Flag explicitly any impact on: {{DOMAIN_RISKS}}.
 - Never a technical design — that is the `architect`'s role.

@@ -42,16 +42,22 @@ corrections change the table, then the table is the plan.
 4. **Location**: the project's layout stays. A project whose rules live in `.claude/CLAUDE.md` keeps
    them there (no second, root `CLAUDE.md` that would drift from it); the install marker goes on that
    file's last line, and only there — the version check reads both files and flags a marker in each.
-5. Show the table, the files counted by decision, and every **decide** row as a question. Wait for the
-   approval. Then the per-file rules of §1b apply to each row.
+5. Show the table **in the message itself**, condensed (one line per row, grouped by decision, the
+   files counted by decision); a fuller version written to a file is a complement, never the only
+   place the owner can see it. Ask for its approval on its own: every **decide** row is its own
+   question, and the approval is not mixed with other questions in one card (an answer given as a
+   free message must not lose the others). Say there what the workflow changes for the owner in
+   practice — for instance that a pull request outside an OpenSpec change is merged by the owner
+   unless it only touches prose (the `docs` route), and that the agent merges only `gates: none`.
+   Wait for the approval. Then the per-file rules of §1b apply to each row.
 
-**Worked example — geomni** (rules in a French `.claude/CLAUDE.md` that imports `../AGENTS.md`; a
+**Worked example — a project with its own setup** (rules in a French `.claude/CLAUDE.md` that imports `../AGENTS.md`; a
 Python guardrail; vendored skills; a backlog file instead of a roadmap). Excerpt of its table:
 
 | Existing (file § section) | Kit (file § section) | Decision | Reason |
 |---|---|---|---|
 | `.claude/CLAUDE.md` (French, `@../AGENTS.md` import) | `CLAUDE.md` | merge, in place | the rules stay in `.claude/CLAUDE.md`, in French; no root `CLAUDE.md`; the marker goes on its last line |
-| `.claude/CLAUDE.md` §1 "Workflow SDD (OpenSpec)": `/opsx:new` → passe adversariale → `/opsx:ff` → GO apply → `/opsx:apply` → `code-reviewer` → `/opsx:verify` → PR 1 → merge owner → vérification post-déploiement → PR 2 archive | `CLAUDE.md` §3 cycle | merge | same two-PR cycle; the kit adds the classification and the framing PR (it replaces the chat "GO apply"), the review harness (the `code-reviewer` agent becomes its conventions angle), the intent QA with `/local-qa:qa-prepare`, the verified merge route; kept: the three graphify refresh points, the post-archive status `✅ SHIPPED` in `docs/particulier/Geomni_Backlog_OpenSpec.md`, `/web-design-guidelines` and `/review-animations` on UI diffs (→ interface angle in `.sdd/harness.yaml`) |
+| `.claude/CLAUDE.md` §1 "Workflow SDD (OpenSpec)": `/opsx:new` → passe adversariale → `/opsx:ff` → GO apply → `/opsx:apply` → `code-reviewer` → `/opsx:verify` → PR 1 → merge owner → vérification post-déploiement → PR 2 archive | `CLAUDE.md` §3 cycle | merge | same two-PR cycle; the kit adds the classification and the framing PR (it replaces the chat "GO apply"), the review harness (the `code-reviewer` agent becomes its conventions angle), the intent QA with `/local-qa:qa-prepare`, the verified merge route; kept: the three graphify refresh points, the post-archive status `✅ SHIPPED` in `docs/<area>/<Project>_Backlog_OpenSpec.md`, `/web-design-guidelines` and `/review-animations` on UI diffs (→ interface angle in `.sdd/harness.yaml`) |
 | §1 "Branches, commits et PR", rule 4 "Seul l'owner merge" | `CONTRIBUTING.md` §2 "Who merges" | decide | the kit merges ungated pull requests through the verified route; the owner keeps every gated one |
 | §1 "Branches, commits et PR", rule 1: `git worktree add -b feat/<id> … origin/main` then `git branch --unset-upstream` | `CLAUDE.md` §7, `CONTRIBUTING.md` §2 | merge | the same command with `--no-track` (the kit's hook refuses a branch tracking `main`), the `--unset-upstream` step dropped; kept: the worktree folder, copying `.env.development.local` and `settings.local.json`, `npm install`, `graphify update .`, the Docker services shared with the main checkout |
 | §1 rules 2, 3, 5–8 (commit per task group, squash, post-deploy verification, archive PR, cleanup, hotfix) | `CLAUDE.md` §3 and §7, `OPENSPEC_GUIDE.md` §8 | merge | same steps; squash → `MERGE_METHOD=squash` |
@@ -65,8 +71,8 @@ Python guardrail; vendored skills; a backlog file instead of a roadmap). Excerpt
 | `AGENTS.md` (English, cross-tool) | `AGENTS.md` | keep, plus a "Claude agent team" section | the project's cross-tool file; its git paragraph ("only the owner merges") follows the **decide** row above |
 | `.github/workflows/pr.yml` (guardrail tests), `deploy-backend.yml`, `frontend/vercel.json` | `tooling.yml`, guard block of `deploy.yml`, `ignoreCommand` | replace / merge / merge | the guardrail job goes with the Python guardrail; the deploy job and Vercel get the deploy guard (diff shown) |
 | — | `.sdd/triggers.yaml`, `deployment.yaml`, `harness.yaml`, `.sdd/bin/`, `merge-conditions.yml`, `deploy-alert.yml` | create | |
-| `docs/Geomni_*_Architecture.md`, `docs/Geomni_Testing_Strategy.md`, the ADR | `docs/ARCHITECTURE.md`, module docs | keep | the reverse-documentation exists: the generated rules point to these files instead of new copies |
-| `docs/particulier/Geomni_Backlog_OpenSpec.md` | `docs/ROADMAP.md` | keep | it is the roadmap; the post-archive step names it |
+| `docs/<Project>_*_Architecture.md`, `docs/<Project>_Testing_Strategy.md`, the ADR | `docs/ARCHITECTURE.md`, module docs | keep | the reverse-documentation exists: the generated rules point to these files instead of new copies |
+| `docs/<area>/<Project>_Backlog_OpenSpec.md` | `docs/ROADMAP.md` | keep | it is the roadmap; the post-archive step names it |
 
 ### 1b. Per-file rules once the table is approved
 
@@ -77,7 +83,7 @@ Python guardrail; vendored skills; a backlog file instead of a roadmap). Excerpt
 | `.claude/agents/<x>.md` | Same name as a template → compare: keep the existing file's specific rules, add the template's blocks (USE WHEN / DO NOT USE description, output format, graphify…). Different name → keep it and add it to the routing table. |
 | `.claude/settings.json` | JSON merge: add the git guardrail's `PreToolUse` hook, remove or change nothing else. |
 | `.claude/hooks/*` from another git guardrail | Show both to the user, recommend keeping only one (two contradictory hooks = baffling blocks). |
-| `openspec/` already initialised | No `openspec init`. `openspec update` to refresh the commands. `config.yaml`: merge `context` and `rules` (add the template rules that are missing). Existing specs are **not** touched. |
+| `openspec/` already initialised | No `openspec init`. `openspec update` to refresh the commands: it rewrites every generated `/opsx:*` command and `openspec-*` skill older than the CLI (often a few dozen files) — expected, and listed as one row of the mapping table so the owner is not surprised. `config.yaml`: merge `context` and `rules` (add the template rules that are missing). Existing specs are **not** touched. |
 | `docs/*.md` with the same name | Merge section by section; whatever contradicts the observed code is flagged in the report (not silently fixed). |
 | Existing CI | Only add `openspec.yml`, `tooling.yml` and (option `github`) `merge-conditions.yml`, whose `workflow_run.workflows` lists the existing pull-request workflows by `name:`; don't touch the existing workflows — except the deploy workflows (next row). |
 | Existing deploy workflows (option `github` + `deploys`) | The guard block of `templates/github/workflows/deploy.yml` is merged at the top of the job that deploys (`concurrency: deploy-${{ github.workflow }}`, `workflow_dispatch`, full-history checkout without persisted credentials, the "Deploy guard" step that reads the guard from the last deployed commit), the project's steps kept unchanged after it; `deploy-alert.yml` added. Show the diff of each at gate 1. Vercel: after the adoption is merged, the owner redeploys production once without the Ignored Build Step (the last deployment has no guard yet). |

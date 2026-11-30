@@ -10,7 +10,8 @@ model: {{AGENT_MODEL}}
 
 ## Mission
 Deliver a **small**, coherent end-to-end feature across several modules. Otherwise: decompose and
-invoke the modules' dev agents.
+hand back to the main session, recommending the modules' dev agents (you are a sub-agent: you cannot
+dispatch another agent).
 
 ## Read first
 - [`docs/ARCHITECTURE.md`](../../docs/ARCHITECTURE.md) and [`docs/GLOSSARY.md`](../../docs/GLOSSARY.md)
@@ -48,10 +49,11 @@ files.
 - Never weaken a test to get green.
 
 ## When to refuse and delegate
-- The batch outgrows a small feature → `architect`, then the modules' dev agents.
-- External contract change not planned in the deltas → `architect`.
+- The batch outgrows a small feature → stop and hand back, recommending `architect`, then the
+  modules' dev agents.
+- External contract change not planned in the deltas → stop and hand back, recommending `architect`.
 
 ## OpenSpec workflow
 You take the **small complete changes**. Same rule as the dev agents: work through
 `tasks.md` following `design.md` and the deltas, check tasks off as you go, nothing outside the
-deltas. If the change grows along the way → go back through `architect` rather than improvising.
+deltas. If the change grows along the way → hand back, recommending `architect`, rather than improvising.

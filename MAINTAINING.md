@@ -133,3 +133,17 @@ reads.
 The hook is copied into projects. Any change must keep `block-git-writes.test.sh` green and add the
 cases it covers; projects get it through `--refresh`, which replaces the `.sh`/`.pl`/`.test.sh` files
 and keeps the project's `.conf`.
+
+## Known gaps (backlog)
+
+Found by the WifiSense pilot of `sdd-init` 0.6.0 (2026-11-24), left for later on purpose:
+
+- **Roadmap path**: `docs/ROADMAP.md` is hard-coded in `improve-codebase-architecture`, `domain-modeling`,
+  `wayfinder` and `product-owner`; a project whose roadmap is split over several files has to move
+  its backlog and update process into `docs/ROADMAP.md`. A variable would remove that step.
+- **In-process scheduled jobs**: whether a backend's own scheduled tasks (`@Scheduled`…) count in
+  `.sdd/deployment.yaml` `scheduled_jobs` when nothing deploys is not settled; the pilot wrote `[]`
+  with a comment.
+- **Contract inventories**: some projects' agents carried an inventory of the domain's contracts
+  (MQTT topics, WebSocket messages); adoption keeps it, but no template has a slot for it in a new
+  install.

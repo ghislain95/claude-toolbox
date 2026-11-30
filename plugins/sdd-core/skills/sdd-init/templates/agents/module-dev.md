@@ -14,7 +14,7 @@ the module's existing structure and coding rules.
 ## Read first
 1. [`{{MODULE_PATH}}/docs/CODING_RULES.md`](../../{{MODULE_PATH}}/docs/CODING_RULES.md) — **inviolable**
 2. [`{{MODULE_PATH}}/docs/MODULES.md`](../../{{MODULE_PATH}}/docs/MODULES.md)
-3. [`{{MODULE_PATH}}/docs/TESTING_STRATEGY.md`](../../{{MODULE_PATH}}/docs/TESTING_STRATEGY.md)
+3. [`{{MODULE_PATH}}/docs/TESTING_STRATEGY.md`](../../{{MODULE_PATH}}/docs/TESTING_STRATEGY.md)<!-- sdd:note: adoption: a module without this file and none created → link the file that holds its testing rules, or remove the line; never a broken link -->
 4. [`docs/ARCHITECTURE.md`](../../docs/ARCHITECTURE.md) and [`docs/GLOSSARY.md`](../../docs/GLOSSARY.md)
 5. The README of the sub-module you modify, if there is one.
 
@@ -22,11 +22,11 @@ the module's existing structure and coding rules.
 <!-- sdd:fill: module rules observed in the code and CODING_RULES, one bullet each: fixed folder/package structure (exact list — "never invent a new root module"), layers without business logic, DTOs/types at the boundaries, framework-independent domain, mandated HTTP/messaging/state clients, naming and style conventions, logging rules (no sensitive data nor full payload at info level) -->
 - No plaintext secret, no personal data in the logs.
 - External inputs always validated.
-<!-- sdd:if migrations -->
+<!-- sdd:if module.migrations -->
 - Data schema → **versioned migration**, never automatic schema generation.
   <!-- sdd:fill: this module's migration tool and folder(s); "an already-applied migration is never modified: new version" -->
 <!-- sdd:endif -->
-<!-- sdd:if ui -->
+<!-- sdd:if module.ui -->
 - Accessibility: labels, visible focus, keyboard navigation; shareable code in the shared
   package, not duplicated across apps.
 <!-- sdd:endif -->
@@ -55,9 +55,10 @@ targeted files. After a notable change: `graphify update .`.
 1. **Understand**: re-read the code of the target area, spot the local conventions.
 2. **Design**: signatures, types at the boundaries, owner of the logic (the domain, not the
    adapter).
-<!-- sdd:if migrations -->
+<!-- sdd:if module.migrations -->
 3. **Migrations** first if the schema is touched.
 <!-- sdd:endif -->
+<!-- sdd:note: renumber the steps below when the migrations step is removed -->
 4. **Test first**: for each scenario of the spec deltas, its test, run and seen failing —
    {{MODULE_TEST_KINDS}}; pure logic in unit tests without starting the framework, flows in
    integration.
@@ -88,7 +89,8 @@ flag it.
 ## Deliverable
 - Compliant code, module checks **run and green** (output quoted).
 - Docs updated if a public API / external contract changed.
-- You commit only if your brief asks you to; otherwise the main agent commits after the review.
+- You commit only if your brief asks you to; otherwise the main session commits your task group
+  once its tests are green, before the review harness.
   Proposed message in Conventional Commits ({{CODE_LANG}}): scope = change id
   (`feat(<change-id>): …`), otherwise the module (`fix({{MODULE_NAME}}): …`) — full rules:
   [`docs/CONTRIBUTING.md`](../../docs/CONTRIBUTING.md) §2.

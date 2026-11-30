@@ -8,6 +8,26 @@ The templates are written in **English**. If the project chooses docs in another
 for instance), Claude translates the prose while filling them in (identifiers, paths and commands
 unchanged).
 
+**Never translated** — skills and scripts search for these literals: `Last architecture audit:`,
+`Backlog — flagged work`, `Update process`, the `review.md` headings of the review harness, the
+`classification.yaml` / `.sdd/*.yaml` keys, the cockpit prefixes (`trancher:`, `confirmer:`,
+`faire:`, `vérifier:`, `info:`), commit types and scopes, label names (`in-flight`,
+`deploy-refused`).
+
+**One term per concept.** Before translating, pick one word for each kit concept and keep it in
+every file, then list the choices in the final report. French defaults:
+
+| Concept | English | French |
+|---|---|---|
+| the person who approves framings and merges gated PRs | owner | porteur |
+| intent gate / irreversible gate | intent gate / irreversible gate | porte intention / porte irréversible |
+| framing, framing merge | framing, framing merge | cadrage, merge de cadrage |
+| change (OpenSpec) | change | change |
+| review harness | review harness | harnais de review |
+
+Translate file by file, never with a global search-and-replace: a word such as `propriétaire` or
+`owner` may also be a domain term of the project (the owner of a subscription) that must not change.
+
 ## 1. Simple values — `{{NAME}}`
 
 | Variable | Content | Example |
@@ -23,7 +43,7 @@ unchanged).
 | `{{CODE_LANG}}` | Language of the code, commits and OpenSpec artifacts, named in the docs' language | `English` |
 | `{{INSTALL_DATE}}` | Install date, `YYYY-MM-DD` (read with `date +%F`) | `2026-11-07` |
 | `{{AGENT_MODEL}}` | Model written into every agent (`opus`, `sonnet`, `inherit`) | `opus` |
-| `{{CHECK_COMMANDS}}` | The CI checks, all modules, in their **locally runnable** form (same tool, same arguments; only the executable may differ, e.g. `python` in CI → `python3` locally — the difference is then written next to it) | `uv run pytest && uv run ruff check .` |
+| `{{CHECK_COMMANDS}}` | The CI checks, all modules, in their **locally runnable** form (same tool, same arguments; only the executable may differ, e.g. `python` in CI → `python3` locally — the difference is then written next to it). Several modules: one line per module, each in a subshell so the block can be pasted as is (`(cd api && uv run pytest)`), never successive bare `cd` | `(cd api && uv run pytest && uv run ruff check .)` |
 | `{{OPENSPEC_VERSION}}` | Output of `openspec --version` at install time, pinned in CI | `1.16.1` |
 | `{{MIGRATION_PATHS}}` | Globs of the migration folders (option `migrations`), for `migrations.yml` | `migrations/**` |
 | `{{ARCH_STYLE}}` | Architecture style as observed (not wished for: observed) | `modular monolith, api/service/repository layers` |
@@ -42,8 +62,12 @@ code (reverse-documentation), never invented. Whatever can't be verified in the 
 
 ## 3. Optional blocks — `<!-- sdd:if <option> -->` … `<!-- sdd:endif -->`
 
-Kept (without the markers) if the option is active, removed otherwise. No nesting.
-`<!-- sdd:if !<option> -->` for the opposite. A block can also be **inline**, inside a sentence:
+Kept (without the markers) if the option is active, removed otherwise. One level of nesting at
+most, and only `sdd:if` around `sdd:each` or `sdd:each` around a per-module `sdd:if module.*`
+(§4); a block-level `sdd:if` never sits inside another one (use a combined condition, below). An
+**inline** block (both markers on one line) may sit inside a block.
+`<!-- sdd:if !<option> -->` for the opposite. Several options separated by spaces must **all** hold:
+`<!-- sdd:if github deploys -->`, `<!-- sdd:if github !deploys -->` (use this instead of nesting). A block can also be **inline**, inside a sentence:
 `… run the tests<!-- sdd:if graphify --> then `graphify update .`<!-- sdd:endif -->.`
 In a YAML or config file, the markers are comments (`# sdd:if graphify` … `# sdd:endif`).
 
@@ -84,8 +108,19 @@ A single-module repo has `{{MODULE_PATH}}` = `.`: its module docs go into `docs/
 **normalise the paths**: `./docs/x` → `docs/x`, `../.././docs/x` → `../../docs/x`,
 `.././docs/x` → `../docs/x`, and check that every relative link points to an existing file.
 
-A **module** = a unit that can be deployed or tested on its own, with its own dependency file
-(monorepo: one per significant app/package; simple repo: a single module, the repo).
+A **module** = a unit the CI builds and tests as one (its own workflow or job, its own check
+command), with its own dependency file. A monorepo workspace built and tested by one command (one
+`pnpm -r test`, one CI job) is **one** module, however many packages it holds; a simple repo is a
+single module. A folder with no build of its own (infrastructure, deployment files) is not a
+module: it belongs to the `devops` agent. In adoption mode, the project's existing agent names stay
+(`backend-dev`, not `<project>-backend-dev`).
+
+**Per-module conditions** — inside a `sdd:each module` block, `<!-- sdd:if module.ui -->` and
+`<!-- sdd:if module.migrations -->` (and their `!` forms) keep a block only for the modules that
+have a web interface, or versioned migrations, themselves: the backend's agent gets no
+accessibility rules, the front end's no "migrations first" step. In a file instantiated once per
+module (`agents/module-dev.md`, `module-docs/*`), the same markers apply to that module. Renumber a
+numbered list after removing a step.
 
 ## 5. Generation instructions — `<!-- sdd:note: … -->`
 

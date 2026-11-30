@@ -21,7 +21,7 @@ size; it works mostly on its own and only asks you things at two points).
 - **Review is not optional**: the review harness (`/sdd-core:review-harness`) runs every relevant
   angle on the diff before `/opsx:verify` — spec conformance, conventions, bugs, tests and sourced
   claims always, security, performance or interface when the diff touches them —, has each serious finding
-  verified by an agent that tries to refute it, and loops fixes three rounds at most.
+  verified by an agent that tries to refute it, and loops fix rounds until no BLOCKER/MAJOR is left, escalating only when two rounds in a row make no progress.
 - **Mechanical rules are checks**: a hook blocks dangerous git commands (commit on `main`,
   force-push, `reset --hard`…), and CI validates the specs and runs the tests.
 - **Facts are the agent's job**: it only asks you for choices, never for what the code can tell it.
@@ -162,7 +162,7 @@ push to: then you push and merge), `ALLOW_FORCE_WITH_LEASE`. Projects set up wit
 /opsx:ff                  architect: spec deltas + design.md + tasks.md
 /opsx:apply               the dev agents carry out the tasks, tests included
                            → commit feat(<id>) per task group on the feat/<id> branch
-                           → review harness on the commits: every angle, verified findings, 3 rounds max
+                           → review harness on the commits: every angle, verified findings, fix rounds until clean
 /opsx:verify              does the implementation match the specs?
                            → PR 1, merged (by the agent when no gate is open) and labelled in-flight
                            → post-deploy verification: deployment profile probes, scheduled jobs;

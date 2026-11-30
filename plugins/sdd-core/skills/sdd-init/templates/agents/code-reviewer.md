@@ -21,8 +21,10 @@ modules** was introduced. It complements the diff review, it does not replace it
 <!-- sdd:endif -->
 
 ## Method
-- `git diff` (+ `git status` for untracked files) for the real scope, then read the touched
-  files.
+- The real scope: inside the review harness, the diff command its brief gives (the change's
+  commits); otherwise the branch against the default one — `git fetch` then
+  `git diff origin/{{DEFAULT_BRANCH}}...HEAD`, plus `git diff` and `git status` for what is not
+  committed yet. Then read the touched files.
 - **Actually run** the checks of the touched modules — "it should pass" is not a proof:
 <!-- sdd:each module -->
   - `{{MODULE_NAME}}`: `{{MODULE_CHECK}}`
