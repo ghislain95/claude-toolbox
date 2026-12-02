@@ -2,6 +2,7 @@ import { type Engine, expect, mock, test } from 'claude-code/testing'
 import type { FsEntry, On } from 'claude-code'
 
 import { CONTRACT_QA, PLAN_21_22, QA_FOLLOW_UP, PLANNER_GUIDE, REPORT_21_22, S5_REPORT, WITH_COCKPIT_BLOCK } from './fixtures'
+import { labelFits } from './cards'
 
 // A fake Larder-like repository at /repo, with Claude's project folder under /home.
 
@@ -243,9 +244,13 @@ const PANE = {
 const ORIGIN = { kind: 'composer' as const }
 const PRESENTATION = { isFullscreen: true, columns: 120 }
 
-const MESSAGE = (requestId: string, text: string) => ({
+/** The width a desktop transcript reports, in code-font cells: room for a short option label as a button. */
+const VIEWPORT = { columns: 100, rows: 40 }
+
+const MESSAGE = (requestId: string, text: string, viewport: { columns: number; rows: number } | null = VIEWPORT) => ({
   component: 'AssistantMessage' as const,
   requestId,
+  viewport: viewport ?? undefined,
   props: { text, isFirstOfReply: true },
 })
 
@@ -677,6 +682,39 @@ test('a question opens on its Q1 tag and a dot that breathes until answered; the
   const text = await $.ui.mount({ plugin: 'conversation-cards', surface: 'terminal', ...MESSAGE('rq-t', ONE_QUESTION) })
   expect(await text.findAll({ type: 'Svg' })).toHaveLength(0)
   expect(await shows(text, 'Découpage de S4')).toBe(true)
+})
+
+const LONG_LABEL =
+  'Corriger la doc maintenant, vérifier sur le POCO pendant O5, et ajouter une ligne au backlog. Le backlog porterait la détection dans l’app'
+
+const LONG_QUESTION = ['### Q1 · Que fait-on de F1 ?', `- A · ${LONG_LABEL} (recommandé) — coût : une chute sonne sans s’afficher`, '- B · Corriger ici — des deltas de spec en plus'].join('\n')
+
+test('a long option label is drawn whole, wrapping, and its letter still answers; a short one stays a button', async ($, on) => {
+  world(on, '/repo', projectTree())
+  await start($)
+  const ui = await $.ui.mount({ plugin: 'conversation-cards', surface: 'desktop', ...MESSAGE('ll', LONG_QUESTION) })
+  // A button holds one line and would cut the label: it is a wrapping Text instead, whole, « recommandé » after it.
+  expect(await ui.find({ type: 'Button', key: 'q-ll-Q1-A' })).toBeUndefined()
+  const label = await ui.find({ type: 'Text', text: new RegExp(`^${LONG_LABEL}`) })
+  expect(label?.props.wrap).toBe('wrap')
+  expect(await shows(ui, /recommandé$/)).toBe(true)
+  expect(await ui.find({ type: 'Button', key: 'q-ll-Q1-B' })).toBeDefined()
+  await ui.press({ key: 'q-ll-Q1-A-letter' })
+  expect(await shows(ui, '→ A')).toBe(true)
+  // Unmeasured width: no label is known to fit, so each is text and the letters answer.
+  const unmeasured = await $.ui.mount({ plugin: 'conversation-cards', surface: 'desktop', ...MESSAGE('lu', LONG_QUESTION, null) })
+  expect(await unmeasured.find({ type: 'Button', key: 'q-lu-Q1-B' })).toBeUndefined()
+  await unmeasured.press({ key: 'q-lu-Q1-B-letter' })
+  expect(await shows(unmeasured, '→ B')).toBe(true)
+})
+
+test('a label fits a button only with room to spare, « recommandé » and the tile counted', () => {
+  expect(labelFits('découper', undefined, false)).toBe(false)
+  expect(labelFits('découper', 100, true)).toBe(true)
+  expect(labelFits(LONG_LABEL, 100, true)).toBe(false)
+  expect(labelFits('x'.repeat(60), 100, false)).toBe(true)
+  expect(labelFits('x'.repeat(60), 100, true)).toBe(false)
+  expect(labelFits('x'.repeat(30), 40, false)).toBe(false)
 })
 
 test('a commit that landed says so in its title, with a check', async ($, on) => {
