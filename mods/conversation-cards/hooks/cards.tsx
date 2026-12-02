@@ -202,6 +202,8 @@ export type CardContext = {
   isRich?: boolean
   /** The app's light or dark mode: tiles and chips are white on light, a veil on dark. */
   mode?: Mode
+  /** The width the surface draws the message into, in cells of its code font (`e.viewport.columns`); absent when unmeasured. */
+  columns?: number
 }
 
 type Elements = ReturnType<EngineInterface['ui']['resolve']>
@@ -698,11 +700,30 @@ function textOptions($: EngineInterface, els: Elements, question: Question, cont
 /** An option's letter: a round button, grey, sage when recommended, ochre once chosen. */
 const DISC = { plain: 'rgba(128,128,128,.20)', recommended: 'rgba(93,138,90,.55)', chosen: 'rgba(191,111,58,.55)' } as const
 
+/** Cells a tile's label loses to the card's and the tile's padding, the letter disc and their gaps. */
+const TILE_CHROME = 16
+/** Cells « recommandé » and its gap take after a label. */
+const RECOMMENDED_CELLS = 12
+/** Share of a code-font cell a label may use per letter: body text is proportional, and a wide letter outruns a cell. */
+const LETTER_MARGIN = 0.8
+
+/**
+ * Whether an option's label surely fits on one line of its tile, so it can be a button (a button holds one line
+ * and cuts the rest with an ellipsis). Estimated from the width the surface draws into, in code-font cells, with
+ * room left for a wide letter; unmeasured, it does not fit.
+ */
+export function labelFits(label: string, columns: number | undefined, isRecommended: boolean): boolean {
+  if (columns === undefined || columns <= 0) return false
+  const room = columns - TILE_CHROME - (isRecommended ? RECOMMENDED_CELLS : 0)
+  return [...label].length <= Math.floor(room * LETTER_MARGIN)
+}
+
 /**
  * A question's options on the desktop: each a tile (white on light, a veil on dark; sage when recommended, ochre
- * once chosen) with the letter in a round button, the label over its explanation. The letter and the label are the presses
- * that answer (a button holds one line, so the explanation cannot be one): under the pointer the whole tile
- * deepens and the label turns ochre, to say so.
+ * once chosen) with the letter in a round button, the label over its explanation. The letter answers; so does the
+ * label when it surely fits on one line, since a button holds one line and would cut a longer one. A longer label
+ * wraps as text, whole, in the button's own weight, with « recommandé » right after it. Under the pointer the whole
+ * tile deepens.
  */
 function pebbleOptions($: EngineInterface, els: Elements, Svg: SvgElement, question: Question, context: CardContext, selected: string | undefined): RenderChildren {
   const { Box, Text, Button } = els
@@ -713,6 +734,11 @@ function pebbleOptions($: EngineInterface, els: Elements, Svg: SvgElement, quest
     const id = `q-${context.messageId}-${question.id}-${option.letter}`
     const fill = isSelected ? GALET.deep.ochre : option.isRecommended ? GALET.deep.sage : tileFill(mode)
     const hover = isSelected ? GALET.hover.ochre : option.isRecommended ? GALET.hover.sage : GALET.deep.ochre
+    const recommendedMark = option.isRecommended && (
+      <Text size="caption" weight="medium" color={GALET.text.sage}>
+        recommandé
+      </Text>
+    )
     return (
       <Box
         key={`${id}-row`}
@@ -730,14 +756,23 @@ function pebbleOptions($: EngineInterface, els: Elements, Svg: SvgElement, quest
           <Button key={`${id}-letter`} plain label={option.letter} onPress={() => void markQa($, context.messageId, key, option.letter)} />
         </Box>
         <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
-          <Box flexDirection="row" alignItems="center" gap="xs" flexWrap="wrap">
-            <Button key={id} plain label={option.label} hover={{ color: NATIVE.accent }} onPress={() => void markQa($, context.messageId, key, option.letter)} />
-            {option.isRecommended && (
-              <Text size="caption" weight="medium" color={GALET.text.sage}>
-                recommandé
+          {labelFits(option.label, context.columns, option.isRecommended) ? (
+            <Box flexDirection="row" alignItems="center" gap="xs">
+              <Button key={id} plain label={option.label} hover={{ color: NATIVE.accent }} onPress={() => void markQa($, context.messageId, key, option.letter)} />
+              {recommendedMark}
+            </Box>
+          ) : (
+            <Box paddingLeft="xs">
+              <Text wrap="wrap">
+                {option.label}
+                {option.isRecommended && (
+                  <Text size="caption" weight="medium" color={GALET.text.sage}>
+                    {'  recommandé'}
+                  </Text>
+                )}
               </Text>
-            )}
-          </Box>
+            </Box>
+          )}
           {option.detail !== '' && (
             <Box paddingLeft="xs">
               <Text size="footnote" dimColor wrap="wrap">
