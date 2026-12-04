@@ -344,7 +344,7 @@ test('a question card shows every option with its explanation and the reason, an
   }
   const ui = await $.ui.mount({ plugin: 'conversation-cards', surface: 'desktop', ...MESSAGE('m1', text) })
   seen.prompt = 'Mon brouillon en cours'
-  await ui.press({ key: 'q-m1-Q1-B' })
+  await ui.press({ key: 'q-m1-Q1-B-letter' })
   expect(await shows(ui, '→ B')).toBe(true)
   expect(seen.prompt).toBe('Mon brouillon en cours')
   await ui.press({ key: 'q-m1-Q2-opinion' })
@@ -355,7 +355,7 @@ test('a question card shows every option with its explanation and the reason, an
   expect(seen.prompt).toBe(
     'Mon brouillon en cours\n[Q2 · Port] k9s me sert encore\n\n── Réponses aux cartes ──\nQ1 : B · découper\nQ2 : ton avis ?\n── fin des réponses ──',
   )
-  await ui.press({ key: 'q-m1-Q1-A' })
+  await ui.press({ key: 'q-m1-Q1-A-letter' })
   await ui.press({ key: 'send-button-m1' })
   expect(seen.prompt.match(/── Réponses aux cartes ──/g)?.length).toBe(1)
   expect(seen.prompt).toContain('Q1 : A · une session')
@@ -518,7 +518,7 @@ test('a report that also asks a question shows the question card inside it', asy
   await start($)
   const text = "# Bilan\n## Fait\n- x\n## Tests\nTests : 3 passés, 0 échecs\n## Ce que j'attends de toi\n### Q1 · Envoi\n- A · préremplir — tu relis\n- B · envoyer direct (recommandé) — plus rapide\n"
   const ui = await $.ui.mount({ plugin: 'conversation-cards', surface: 'desktop', ...MESSAGE('rq', text) })
-  expect(await ui.find({ type: 'Button', key: 'q-rq-Q1-B' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'q-rq-Q1-B-letter' })).toBeDefined()
 })
 
 test('the S5 report card keeps its order: three asks, then a QA card with the set-up commands and its checks, the commit in its own card', async ($, on) => {
@@ -675,7 +675,7 @@ test('a question opens on its Q1 tag and a dot that breathes until answered; the
   expect(await shows(ui, 'Q1')).toBe(true)
   expect(await shows(ui, 'Découpage de S4')).toBe(true)
   expect(await waitingDot(ui)).toContain('class="wave')
-  await ui.press({ key: 'q-rq-Q1-B' })
+  await ui.press({ key: 'q-rq-Q1-B-letter' })
   expect(await waitingDot(ui)).toBe('')
   expect(await shows(ui, '→ B')).toBe(true)
   const text = await $.ui.mount({ plugin: 'conversation-cards', surface: 'terminal', ...MESSAGE('rq-t', ONE_QUESTION) })
@@ -688,21 +688,20 @@ const LONG_LABEL =
 
 const LONG_QUESTION = ['### Q1 · Que fait-on de F1 ?', `- A · ${LONG_LABEL} (recommandé) — coût : une chute sonne sans s’afficher`, '- B · Corriger ici — des deltas de spec en plus'].join('\n')
 
-test('every option answers from its title and its letter, a long title too, measured or not', async ($, on) => {
+test('every option title is drawn whole, wrapping, a long one too; only its letter answers', async ($, on) => {
   world(on, '/repo', projectTree())
   await start($)
   const ui = await $.ui.mount({ plugin: 'conversation-cards', surface: 'desktop', ...MESSAGE('ll', LONG_QUESTION) })
-  expect(await ui.find({ type: 'Button', key: 'q-ll-Q1-A' })).toBeDefined()
-  expect(await ui.find({ type: 'Button', key: 'q-ll-Q1-B' })).toBeDefined()
+  // A button holds one line and would cut the title: it is a wrapping Text, whole, « recommandé » after it.
+  const label = await ui.find({ type: 'Text', text: new RegExp(`^${LONG_LABEL}`) })
+  expect(label?.props.wrap).toBe('wrap')
   expect(await shows(ui, /recommandé$/)).toBe(true)
-  await ui.press({ key: 'q-ll-Q1-A' })
+  expect(await ui.find({ type: 'Button', key: 'q-ll-Q1-A' })).toBeUndefined()
+  expect(await ui.find({ type: 'Button', key: 'q-ll-Q1-B' })).toBeUndefined()
+  await ui.press({ key: 'q-ll-Q1-A-letter' })
   expect(await shows(ui, '→ A')).toBe(true)
   await ui.press({ key: 'q-ll-Q1-B-letter' })
   expect(await shows(ui, '→ B')).toBe(true)
-  // Without a measured width the titles are buttons all the same.
-  const unmeasured = await $.ui.mount({ plugin: 'conversation-cards', surface: 'desktop', ...MESSAGE('lu', LONG_QUESTION, null) })
-  await unmeasured.press({ key: 'q-lu-Q1-A' })
-  expect(await shows(unmeasured, '→ A')).toBe(true)
 })
 
 test('a commit that landed says so in its title, with a check', async ($, on) => {

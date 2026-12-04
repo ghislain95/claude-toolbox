@@ -700,10 +700,9 @@ const DISC = { plain: 'rgba(128,128,128,.20)', recommended: 'rgba(93,138,90,.55)
 
 /**
  * A question's options on the desktop: each a tile (white on light, a veil on dark; sage when recommended, ochre
- * once chosen) with the letter in a round button, the label over its explanation. The letter and the label both
- * answer, whatever the label's length: a button holds one line, so a label too long for it is cut with « … », and
- * the explanation under it stays whole. « recommandé » follows the label, or goes under it when the line is full.
- * Under the pointer the whole tile deepens.
+ * once chosen) with the letter in a round button, the title over its explanation. Only the letter answers: the
+ * title is text, so a long one wraps and reads whole (a button holds one line and would cut it). « recommandé »
+ * follows the title. Under the pointer the whole tile deepens.
  */
 function pebbleOptions($: EngineInterface, els: Elements, Svg: SvgElement, question: Question, context: CardContext, selected: string | undefined): RenderChildren {
   const { Box, Text, Button } = els
@@ -731,13 +730,15 @@ function pebbleOptions($: EngineInterface, els: Elements, Svg: SvgElement, quest
           <Button key={`${id}-letter`} plain label={option.letter} onPress={() => void markQa($, context.messageId, key, option.letter)} />
         </Box>
         <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
-          <Box flexDirection="row" alignItems="center" gap="xs" flexWrap="wrap">
-            <Button key={id} plain label={option.label} hover={{ color: NATIVE.accent }} onPress={() => void markQa($, context.messageId, key, option.letter)} />
-            {option.isRecommended && (
-              <Text size="caption" weight="medium" color={GALET.text.sage}>
-                recommandé
-              </Text>
-            )}
+          <Box paddingLeft="xs">
+            <Text wrap="wrap">
+              {option.label}
+              {option.isRecommended && (
+                <Text size="caption" weight="medium" color={GALET.text.sage}>
+                  {'  recommandé'}
+                </Text>
+              )}
+            </Text>
           </Box>
           {option.detail !== '' && (
             <Box paddingLeft="xs">
