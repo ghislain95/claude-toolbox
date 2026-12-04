@@ -2,7 +2,6 @@ import { type Engine, expect, mock, test } from 'claude-code/testing'
 import type { FsEntry, On } from 'claude-code'
 
 import { CONTRACT_QA, PLAN_21_22, QA_FOLLOW_UP, PLANNER_GUIDE, REPORT_21_22, S5_REPORT, WITH_COCKPIT_BLOCK } from './fixtures'
-import { labelFits } from './cards'
 
 // A fake Larder-like repository at /repo, with Claude's project folder under /home.
 
@@ -689,45 +688,21 @@ const LONG_LABEL =
 
 const LONG_QUESTION = ['### Q1 · Que fait-on de F1 ?', `- A · ${LONG_LABEL} (recommandé) — coût : une chute sonne sans s’afficher`, '- B · Corriger ici — des deltas de spec en plus'].join('\n')
 
-test('a long option label is drawn whole, wrapping, and its letter still answers; a short one stays a button', async ($, on) => {
+test('every option answers from its title and its letter, a long title too, measured or not', async ($, on) => {
   world(on, '/repo', projectTree())
   await start($)
   const ui = await $.ui.mount({ plugin: 'conversation-cards', surface: 'desktop', ...MESSAGE('ll', LONG_QUESTION) })
-  // A button holds one line and would cut the label: it is a wrapping Text instead, whole, « recommandé » after it.
-  expect(await ui.find({ type: 'Button', key: 'q-ll-Q1-A' })).toBeUndefined()
-  const label = await ui.find({ type: 'Text', text: new RegExp(`^${LONG_LABEL}`) })
-  expect(label?.props.wrap).toBe('wrap')
-  expect(await shows(ui, /recommandé$/)).toBe(true)
+  expect(await ui.find({ type: 'Button', key: 'q-ll-Q1-A' })).toBeDefined()
   expect(await ui.find({ type: 'Button', key: 'q-ll-Q1-B' })).toBeDefined()
-  await ui.press({ key: 'q-ll-Q1-A-letter' })
-  expect(await shows(ui, '→ A')).toBe(true)
-  // Unmeasured width: no label is known to fit, so each is text and the letters answer.
-  const unmeasured = await $.ui.mount({ plugin: 'conversation-cards', surface: 'desktop', ...MESSAGE('lu', LONG_QUESTION, null) })
-  expect(await unmeasured.find({ type: 'Button', key: 'q-lu-Q1-B' })).toBeUndefined()
-  await unmeasured.press({ key: 'q-lu-Q1-B-letter' })
-  expect(await shows(unmeasured, '→ B')).toBe(true)
-})
-
-const MID_LABEL = 'x'.repeat(60)
-
-test('the recommended option answers from its title as any other: « recommandé » takes no room from it', async ($, on) => {
-  world(on, '/repo', projectTree())
-  await start($)
-  const question = ['### Q1 · Choix', `- A · ${MID_LABEL} (recommandé) — court`, `- B · ${MID_LABEL} — court`].join('\n')
-  const ui = await $.ui.mount({ plugin: 'conversation-cards', surface: 'desktop', ...MESSAGE('mid', question) })
-  expect(await ui.find({ type: 'Button', key: 'q-mid-Q1-A' })).toBeDefined()
-  expect(await ui.find({ type: 'Button', key: 'q-mid-Q1-B' })).toBeDefined()
   expect(await shows(ui, /recommandé$/)).toBe(true)
-  await ui.press({ key: 'q-mid-Q1-A' })
+  await ui.press({ key: 'q-ll-Q1-A' })
   expect(await shows(ui, '→ A')).toBe(true)
-})
-
-test('a label fits a button only with room to spare, the tile counted', () => {
-  expect(labelFits('découper', undefined)).toBe(false)
-  expect(labelFits('découper', 100)).toBe(true)
-  expect(labelFits(LONG_LABEL, 100)).toBe(false)
-  expect(labelFits('x'.repeat(60), 100)).toBe(true)
-  expect(labelFits('x'.repeat(30), 40)).toBe(false)
+  await ui.press({ key: 'q-ll-Q1-B-letter' })
+  expect(await shows(ui, '→ B')).toBe(true)
+  // Without a measured width the titles are buttons all the same.
+  const unmeasured = await $.ui.mount({ plugin: 'conversation-cards', surface: 'desktop', ...MESSAGE('lu', LONG_QUESTION, null) })
+  await unmeasured.press({ key: 'q-lu-Q1-A' })
+  expect(await shows(unmeasured, '→ A')).toBe(true)
 })
 
 test('a commit that landed says so in its title, with a check', async ($, on) => {

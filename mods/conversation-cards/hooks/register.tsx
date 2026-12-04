@@ -203,7 +203,6 @@ export const register: Register = on => {
       isSettled: settledReplies.includes(messageId),
       isRich: e.surface === 'desktop' || e.surface === 'vscode',
       mode,
-      columns: e.viewport?.columns,
     }
     // The cockpit block feeds the cards; the person reads the message without it.
     const shown = withoutCockpitBlock(e.props.text)
