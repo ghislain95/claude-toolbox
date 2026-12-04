@@ -708,13 +708,26 @@ test('a long option label is drawn whole, wrapping, and its letter still answers
   expect(await shows(unmeasured, '→ B')).toBe(true)
 })
 
-test('a label fits a button only with room to spare, « recommandé » and the tile counted', () => {
-  expect(labelFits('découper', undefined, false)).toBe(false)
-  expect(labelFits('découper', 100, true)).toBe(true)
-  expect(labelFits(LONG_LABEL, 100, true)).toBe(false)
-  expect(labelFits('x'.repeat(60), 100, false)).toBe(true)
-  expect(labelFits('x'.repeat(60), 100, true)).toBe(false)
-  expect(labelFits('x'.repeat(30), 40, false)).toBe(false)
+const MID_LABEL = 'x'.repeat(60)
+
+test('the recommended option answers from its title as any other: « recommandé » takes no room from it', async ($, on) => {
+  world(on, '/repo', projectTree())
+  await start($)
+  const question = ['### Q1 · Choix', `- A · ${MID_LABEL} (recommandé) — court`, `- B · ${MID_LABEL} — court`].join('\n')
+  const ui = await $.ui.mount({ plugin: 'conversation-cards', surface: 'desktop', ...MESSAGE('mid', question) })
+  expect(await ui.find({ type: 'Button', key: 'q-mid-Q1-A' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'q-mid-Q1-B' })).toBeDefined()
+  expect(await shows(ui, /recommandé$/)).toBe(true)
+  await ui.press({ key: 'q-mid-Q1-A' })
+  expect(await shows(ui, '→ A')).toBe(true)
+})
+
+test('a label fits a button only with room to spare, the tile counted', () => {
+  expect(labelFits('découper', undefined)).toBe(false)
+  expect(labelFits('découper', 100)).toBe(true)
+  expect(labelFits(LONG_LABEL, 100)).toBe(false)
+  expect(labelFits('x'.repeat(60), 100)).toBe(true)
+  expect(labelFits('x'.repeat(30), 40)).toBe(false)
 })
 
 test('a commit that landed says so in its title, with a check', async ($, on) => {

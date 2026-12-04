@@ -702,28 +702,27 @@ const DISC = { plain: 'rgba(128,128,128,.20)', recommended: 'rgba(93,138,90,.55)
 
 /** Cells a tile's label loses to the card's and the tile's padding, the letter disc and their gaps. */
 const TILE_CHROME = 16
-/** Cells « recommandé » and its gap take after a label. */
-const RECOMMENDED_CELLS = 12
 /** Share of a code-font cell a label may use per letter: body text is proportional, and a wide letter outruns a cell. */
 const LETTER_MARGIN = 0.8
 
 /**
  * Whether an option's label surely fits on one line of its tile, so it can be a button (a button holds one line
  * and cuts the rest with an ellipsis). Estimated from the width the surface draws into, in code-font cells, with
- * room left for a wide letter; unmeasured, it does not fit.
+ * room left for a wide letter; unmeasured, it does not fit. « recommandé » is not counted: it wraps under the
+ * label rather than take the recommended option's button away.
  */
-export function labelFits(label: string, columns: number | undefined, isRecommended: boolean): boolean {
+export function labelFits(label: string, columns: number | undefined): boolean {
   if (columns === undefined || columns <= 0) return false
-  const room = columns - TILE_CHROME - (isRecommended ? RECOMMENDED_CELLS : 0)
+  const room = columns - TILE_CHROME
   return [...label].length <= Math.floor(room * LETTER_MARGIN)
 }
 
 /**
  * A question's options on the desktop: each a tile (white on light, a veil on dark; sage when recommended, ochre
  * once chosen) with the letter in a round button, the label over its explanation. The letter answers; so does the
- * label when it surely fits on one line, since a button holds one line and would cut a longer one. A longer label
- * wraps as text, whole, in the button's own weight, with « recommandé » right after it. Under the pointer the whole
- * tile deepens.
+ * label when it surely fits on one line, since a button holds one line and would cut a longer one; « recommandé »
+ * follows it, or goes under it when the line is full. A longer label wraps as text, whole, in the button's own
+ * weight, with « recommandé » right after it. Under the pointer the whole tile deepens.
  */
 function pebbleOptions($: EngineInterface, els: Elements, Svg: SvgElement, question: Question, context: CardContext, selected: string | undefined): RenderChildren {
   const { Box, Text, Button } = els
@@ -756,8 +755,8 @@ function pebbleOptions($: EngineInterface, els: Elements, Svg: SvgElement, quest
           <Button key={`${id}-letter`} plain label={option.letter} onPress={() => void markQa($, context.messageId, key, option.letter)} />
         </Box>
         <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
-          {labelFits(option.label, context.columns, option.isRecommended) ? (
-            <Box flexDirection="row" alignItems="center" gap="xs">
+          {labelFits(option.label, context.columns) ? (
+            <Box flexDirection="row" alignItems="center" gap="xs" flexWrap="wrap">
               <Button key={id} plain label={option.label} hover={{ color: NATIVE.accent }} onPress={() => void markQa($, context.messageId, key, option.letter)} />
               {recommendedMark}
             </Box>
