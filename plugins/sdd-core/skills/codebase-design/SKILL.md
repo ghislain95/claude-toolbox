@@ -10,7 +10,8 @@ Adapted from mattpocock/skills `codebase-design` (MIT). The periodic audit of an
 
 1. Read [VOCABULARY.md](VOCABULARY.md) and use its terms exactly (**module**, **interface**, **depth**,
    **seam**, **adapter**, **leverage**, **locality**, the deletion test, "one adapter = hypothetical
-   seam, two = real"). Domain names come from `docs/GLOSSARY.md`.
+   seam, two = real"). Domain names come from the project's glossary: `docs/GLOSSARY.md`, or the
+   `glossary` path of `.sdd/docs.yaml` when that file exists.
 2. Classify every dependency of the module you design with [DEEPENING.md](DEEPENING.md): its category
    decides how the module is tested across its seam.
 3. **Design it twice**, per [DESIGN-IT-TWICE.md](DESIGN-IT-TWICE.md): at least two genuinely different

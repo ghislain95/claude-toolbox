@@ -28,6 +28,14 @@ You are the orchestrator: you dispatch agents and keep the count; you do not rev
    was committed on the default branch), base = the parent of the first commit that touched
    `openspec/changes/<id>/` (the empty tree, `git hash-object -t tree /dev/null`, when that commit is
    the root commit). Still empty → stop and tell the user there is nothing to review.
+   **Re-run on later commits**: when `openspec/changes/<id>/review.md` already exists and its `Head
+   reviewed last` is an ancestor of `HEAD` other than `HEAD` itself (commits came after a complete
+   review: a CI fix, an answer to a review comment), base = that head: only the new commits are
+   reviewed, and the report gains a `## Re-run <date>` section (§5) instead of being rewritten (its
+   header's `Head reviewed last` moves to the new head). New commits that only touch `review.md` (the
+   report's own commit) leave nothing to review: post the status of the existing report on `HEAD`
+   (§5) and stop. A head reviewed last that is not an ancestor of `HEAD` → a full review from the
+   merge base.
    Head = `HEAD`. Record **head reviewed first**. The angles receive the
    exact diff command, two-dot form: `git diff <base> <head>` (a three-dot range fails on the empty
    tree), and the list of changed files.
@@ -139,7 +147,9 @@ Settings: <defaults used, ignored or renamed keys (budget.minutes ignored, budge
 Commit it on the change branch (`docs(<id>): review report`), so it travels with the pull request.
 The status below refers to the head reviewed last; the report commit only adds `review.md`.
 
-Status on the head commit, when the branch is pushed:
+Status on the head commit. The cycle pushes the change branch from its first committed task group on,
+so the head is normally pushed already; if it is not, push it now (`git push origin <branch>`, with `-u`
+the first time; the kit's hook refuses a push without an explicit branch) when the project lets the agent push, then post:
 
 ```bash
 gh api "repos/{owner}/{repo}/statuses/$(git rev-parse HEAD)" \
@@ -150,9 +160,15 @@ gh api "repos/{owner}/{repo}/statuses/$(git rev-parse HEAD)" \
 - `success` only when zero BLOCKER and MAJOR are open **and** every selected angle ran. A stop on
   `budget.agent_runs` is always `failure`, even with nothing open: the coverage is incomplete. A stall
   or the `max_rounds` backstop leaves findings open, hence `failure`.
-- No remote or branch not pushed yet → not posted; the report says "status not posted: no remote" or
-  "posted after push". Posting refused (token without the commit-statuses permission) → say so in the
-  report and to the user. Never claim a status that was not posted.
+- No remote, or a push the project refuses to the agent (`ALLOW_PUSH=0`) → not posted; the report
+  says "status not posted: no remote" or "status not posted: branch not pushed", and the final message
+  gives the user the exact command above, with its values, to run once the branch is pushed. Posting
+  refused (token without the commit-statuses permission) → say so in the report and to the user.
+  Never claim a status that was not posted.
+- **A commit after this status** (a CI fix, an answer to a review comment) is a new head without it: the status is per commit, so `merge-conditions` stays pending until
+  the harness runs again on the commits since (§0, "Re-run on later commits") and posts on the new
+  head; `/opsx:verify` and its `opsx-verify` status are redone the same way. A re-run section reads
+  `## Re-run <date> — <base sha>..<head sha>`, with its own findings table and stop reason.
 
 The status is set by the agent: it prevents forgetting the review, not lying about it. The report in
 the pull request is what makes it auditable.

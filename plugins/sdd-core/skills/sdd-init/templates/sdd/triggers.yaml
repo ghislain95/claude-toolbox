@@ -41,7 +41,9 @@ irreversible:
 
 # The gate machinery — whatever changes what CI or the check does: never waivable. The entries below
 # are built into the matcher and always applied, even if removed here; add the project's own (release
-# scripts, deploy configuration). Any classification.yaml added, changed or deleted outside a framing
+# scripts, deploy configuration) and every process doc kept under a name of its own (the matcher only
+# knows the kit's docs/CONTRIBUTING.md, OPENSPEC_GUIDE.md, AGENT_TOOLBOX.md and GRAPHIFY.md: a renamed
+# one would be prose the agent merges alone; `merge_conditions.py validate` prints `process doc?` lines). Any classification.yaml added, changed or deleted outside a framing
 # pull request is gate machinery too.
 gate_machinery:
   paths:

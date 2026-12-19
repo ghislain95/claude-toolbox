@@ -114,7 +114,7 @@ Open Claude Code **at the root of the repository** (clean git tree preferably), 
 | 2. Choices | A single round of questions | Language, options, agent model, merge method (when the repo allows both squash and merge) |
 | 3. Rules | `openspec init`, `CLAUDE.md`, `AGENTS.md`, agents (one dev per module), `openspec/config.yaml`, process docs | — |
 | 4. Guardrails | Git hook + its config, `.claude/settings.json`, CI workflows, `.gitignore` | — |
-| 5. Checks | No template marker left, `openspec validate --all`, hook tests, review of the setup by the new `code-reviewer` agent | — |
+| 5. Checks | No template marker left, `openspec validate` of the specs and of every change past framing, hook tests, review of the setup by the new `code-reviewer` agent | — |
 | 6. Delivery | Two commits (`docs(sdd-init)`, `chore(sdd-init)`), PR (with a GitHub remote), final report | Read the report, create your `.claude/settings.local.json`, merge the setup PR |
 
 ### Who merges
@@ -235,8 +235,8 @@ open gate → hand the merge to the owner; the default branch moved → wait for
 pending → wait; another change in flight → wait until it is verified. If `gh` is missing or a query
 fails, the merge is blocked (fail closed). The route is client-side: it stops mistakes, not an agent
 that overwrites the status first; the server-side barrier is the deploy guard
-(`.sdd/bin/deploy-guard.sh`, read from the last deployed commit, first step of each deploy job and
-Vercel's `ignoreCommand`), which recomputes the verdict instead of reading it and refuses any commit
+(`.sdd/bin/deploy-guard.sh`, read from the last deployed commit, first step of each deploy job and,
+on Vercel, of the Ignored Build Step through `.sdd/bin/vercel-ignore.sh`), which recomputes the verdict instead of reading it and refuses any commit
 — the pushed one or any since the last deployment — that was not merged from a pull request meeting
 the conditions; `deploy-alert.yml` opens a `deploy-refused` issue for each refusal. It does not
 enforce the owner's gates: with the owner's token, owner and agent merges look the same.

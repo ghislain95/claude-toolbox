@@ -1,0 +1,16 @@
+# sdd:note: generated as .sdd/docs.yaml, always. A new install keeps the kit's defaults below. In adoption mode, write the files the mapping table keeps under the project's own names, and `null` for what the project does not keep (e.g. `adr: null` and `adr_template: null` under a rule "no docs/adr/"). Never rewritten once it exists (adoption, --refresh). Check: `python3 .sdd/bin/merge_conditions.py validate .sdd/docs.yaml`.
+# Where {{PROJECT_NAME}} keeps the docs the sdd-core skills read and update (paths from the repository
+# root). The skills (sdd-core:domain-modeling, sdd-core:improve-codebase-architecture,
+# sdd-core:codebase-design) read this file instead of assuming the kit's names: a project that keeps its
+# own names does not need vendored copies of them.
+
+# The domain glossary (format: the domain-modeling skill's GLOSSARY-FORMAT.md).
+glossary: docs/GLOSSARY.md
+# The roadmap: the goal, the epics, the "Backlog — flagged work" section and the
+# `Last architecture audit:` line the skills update (literals never translated).
+roadmap: docs/ROADMAP.md
+# Where architecture decisions are recorded: a folder (one ADR per file) or a single file (decisions as
+# sections); null when the project records none.
+adr: docs/adr
+# The template a new ADR is copied from; null when the project has its own format, or no ADR folder.
+adr_template: docs/adr/ADR-000-template.md

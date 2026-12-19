@@ -200,8 +200,11 @@ the choices the code cannot settle:
    `sdd:if`/`sdd:endif` resolved (a marker alone on its line goes with its line), `sdd:each`
    expanded, `sdd:note` removed, paths normalised (VARIABLES §4). Translate the prose if the docs are
    not in English. Reverse-documented ADRs follow `templates/docs/adr/ADR-000-template.md`, and
-   that template is always written to `docs/adr/ADR-000-template.md` (translated), even when the
-   project has no ADR file yet: `architect` copies it for every new ADR.
+   that template is written to `docs/adr/ADR-000-template.md` (translated) even when the project has
+   no ADR file yet: `architect` copies it for every new ADR. In adoption mode it is a row of the
+   mapping table like any kit file: a project that records its decisions elsewhere or in its own
+   format, or forbids `docs/adr/`, keeps its rule — the template is then not written, and
+   `.sdd/docs.yaml` says where decisions go (`adr`, `adr_template: null`).
 6. **Marker**: the last line of `CLAUDE.md` = the install marker (`references/adoption.md` §2), with the
    toolbox commit `python3 <base directory>/scripts/refresh_merge.py install-sha --skill-dir <base
    directory>` gives — it is what `/sdd-core:sdd-init --refresh` merges from.
@@ -243,7 +246,11 @@ the choices the code cannot settle:
    it holds no secret: it documents the token's exact permissions). **Never create
    `settings.local.json` yourself**: in the report, tell each developer to copy the example and put
    their own token in it.
-5. **Review harness settings**: `templates/sdd/harness.yaml` → `.sdd/harness.yaml`. Fill `angles` with
+5. **Doc paths**: `templates/sdd/docs.yaml` → `.sdd/docs.yaml`, the paths of the glossary, the roadmap
+   and the ADRs as this project names them (the kit's defaults for a new install; in adoption mode,
+   the files the mapping table keeps, `null` for what the project does not keep — e.g. `adr: null`
+   under a rule "no `docs/adr/`"). The plugin skills read it instead of assuming the kit's names.
+   **Review harness settings**: `templates/sdd/harness.yaml` → `.sdd/harness.yaml`. Fill `angles` with
    this project's globs and `mechanical` with the commands proven in phase 1 (architecture tests, lint,
    module tests, dependency audit, measured budgets). Mutation tooling: if the project has one
    (PIT, Stryker, mutmut, cargo-mutants…), its command scoped to `{files}`; otherwise `null`, and say
@@ -255,9 +262,18 @@ the choices the code cannot settle:
    production compose files, Dockerfiles, deploy scripts), public endpoints others consume (OpenAPI
    files, public controllers), scheduled jobs and rollout scripts, paid quota; **intent** — the UI
    modules' sources, user-facing texts, and the backend code that decides what users see (scoring,
-   ranking, classification rules). What could not be proven goes to the report as "to confirm".
-   `templates/sdd/bin/merge_conditions.py`, `test_merge_conditions.py` and `deploy-guard.sh` →
-   `.sdd/bin/`, **copied verbatim** (`chmod +x` all three); with option `ci`, the generated
+   ranking, classification rules); **gate machinery** — besides the built-in list, every process doc
+   the project keeps under a name of its own (adoption: `docs/<Project>_OpenSpec_Guide.md` for
+   `OPENSPEC_GUIDE.md`, a renamed `CONTRIBUTING.md`, `AGENT_TOOLBOX.md` or `GRAPHIFY.md`, any doc that
+   carries the cycle, the gates or the merge route), each with a comment naming the kit doc it stands
+   for: the matcher only knows the kit's names, so without it a pull request touching only that doc is
+   judged `docs`, `gates: none`, and merged by the agent alone (`references/adoption.md` §1b).
+   `python3 .sdd/bin/merge_conditions.py validate .sdd/triggers.yaml` prints a `process doc?` line for
+   each likely one left unprotected: add it, or say in the report why it is not one. What could not
+   be proven goes to the report as "to confirm".
+   `templates/sdd/bin/merge_conditions.py`, `test_merge_conditions.py`, `deploy-guard.sh` and
+   `vercel-ignore.sh` → `.sdd/bin/`, **copied verbatim** (`chmod +x` all four; `vercel-ignore.sh` is
+   only called with a Vercel target, and copied anyway so that `--refresh` keeps one file set); with option `ci`, the generated
    `tooling.yml` runs the matcher's and the deploy guard's tests on every change to `.sdd/`.
 7. **Deployment profile and deploy guard**: `templates/sdd/deployment.yaml` → `.sdd/deployment.yaml`,
    from the recon's "Deployment" findings: option `deploys` → one target per deploy target (its
@@ -278,11 +294,27 @@ the choices the code cannot settle:
      three read permissions added; a target without a workflow gets none (it is guarded by its
      platform, below, or reported as unguarded);
    - a Vercel target: `ignoreCommand` of `templates/vercel/vercel.json` added to the project's
-     `vercel.json` (in Vercel's root directory; a different existing `ignoreCommand` is shown to the
-     owner, never dropped silently), `{{VERCEL_PATHS}}` filled (VARIABLES §1); the report asks the
-     owner for the read-only `DEPLOY_GUARD_TOKEN` in Vercel (`docs/CONTRIBUTING.md`, "Deploy guard
-     access") and, once the adoption is merged, for one production redeploy without the Ignored
-     Build Step (until then the last production deployment has no guard, so every build is skipped);
+     `vercel.json` (in Vercel's Root Directory, read from the project's settings or asked; a different
+     existing `ignoreCommand` is shown to the owner, never dropped silently), `{{VERCEL_ROOT}}` and
+     `{{VERCEL_PATHS}}` filled (VARIABLES §1). The command only calls `.sdd/bin/vercel-ignore.sh`:
+     never inline its logic, Vercel refuses an `ignoreCommand` over 256 characters and then fails
+     every deployment, production included. The report gives the owner the Vercel procedure below;
+     **Vercel procedure** — copied into the report with the repository's values, in this order:
+     1. *Token, before the merge*: Vercel → the project → Settings → Environment Variables →
+        `DEPLOY_GUARD_TOKEN` = the read-only token of `docs/CONTRIBUTING.md` ("Deploy guard access"),
+        environment **Production** (previews build without it).
+     2. *The owner merges the adoption pull request.* Vercel skips that commit's production build: the
+        last production deployment has no guard to download yet ("Canceled by Ignored Build Step").
+     3. *One production redeploy without the Ignored Build Step*: the deployments list hides canceled
+        deployments, so open the skipped one directly — the `target_url` of the `Vercel` commit status
+        on the merge commit: `gh api "repos/<owner>/<repo>/commits/<merge sha>/statuses" --jq '[.[] |
+        select(.context == "Vercel")][0].target_url'` (a repository linked to several Vercel projects
+        has one context per project: read them on the commit) — then ⋯ → **Redeploy**, **untick "Use
+        project's Ignore Build Step"**, Redeploy. That deployment carries the guard: from then on every
+        production build is judged by it.
+     4. *Until step 3 is done*, production does not serve any merged commit, so the Vercel target's
+        first probe fails by construction (`docs/OPENSPEC_GUIDE.md` §8): it is the adoption, not a failed
+        deploy — the agent reports it to the owner and neither rolls back nor reverts for it.
    - `templates/github/workflows/deploy-alert.yml` → `.github/workflows/deploy-alert.yml`;
    - (the `in-flight` label: step 9, with option `github`);
    - rebase merges: when the repository allows them (`gh api repos/{owner}/{repo} --jq
@@ -309,11 +341,15 @@ Everything must pass; otherwise fix it before delivering:
 git add <every file written or merged> && git diff --check origin/<default> -- <every file written or merged>   # (no remote: the default branch) — only the install's own lines, not a merged default branch's; no "leftover conflict marker" line but the template's own examples; a trailing-whitespace line the project's file already had is listed in the report, not fixed
 grep -nE '^(<<<<<<<|\|\|\|\|\|\|\||>>>>>>>)( |$)' <every path of the refresh manifest>   # --refresh: no conflict left (a marker-looking line the template itself ships, an example in a code block, is not one)
 grep -rnE '(^|[^$])\{\{[A-Z_]+\}\}|sdd:(fill|if|endif|each|endeach|note)' CLAUDE.md AGENTS.md .claude/agents .claude/hooks .claude/settings.json docs openspec/config.yaml .sdd .github .gitignore .worktreeinclude .graphifyignore $(find . -name vercel.json -not -path '*/node_modules/*') 2>/dev/null   # empty
-openspec validate --all
+openspec validate --specs                                        # then each change past framing (not --all: a framing-stage change has no delta yet)
+for d in openspec/changes/*/; do i=$(basename "$d"); [ "$i" = archive ] && continue
+  if [ -d "${d}specs" ] || grep -qs '^skip_specs: *true' "${d}.openspec.yaml"; then openspec validate "$i" --type change; fi; done
 bash .claude/hooks/block-git-writes.test.sh                      # ALL n CASES OK, whatever the settings (gh is stubbed)
 python3 .sdd/bin/test_merge_conditions.py                       # OK: the matcher and the deploy guard work on this machine
-python3 .sdd/bin/merge_conditions.py validate .sdd/triggers.yaml .sdd/deployment.yaml   # exit 0; only `unconfirmed:` lines (into the report)
+python3 .sdd/bin/merge_conditions.py validate .sdd/triggers.yaml .sdd/deployment.yaml .sdd/docs.yaml   # exit 0; `unconfirmed:` lines into the report; each `process doc?` line added to gate_machinery or explained in the report
 python3 -c "import json; json.load(open('.claude/settings.json'))"
+for f in $(find . -name vercel.json -not -path '*/node_modules/*'); do python3 -c "import json,sys; c=json.load(open(sys.argv[1])).get('ignoreCommand', ''); sys.exit(f'{sys.argv[1]}: ignoreCommand of {len(c)} characters, Vercel accepts 256 at most' if len(c) > 256 else 0)" "$f"; done   # silent
+(cd <Vercel's Root Directory> && test -f {{VERCEL_ROOT}}.sdd/bin/vercel-ignore.sh) && echo ok   # with a Vercel target: the command reaches the script from where Vercel runs it
 # YAML: the first tool available
 for f in openspec/config.yaml .sdd/*.yaml .github/workflows/*.yml; do ruby -ryaml -e "YAML.load_file('$f')" 2>/dev/null || python3 -c "import yaml,sys; yaml.safe_load(open('$f'))" || echo "YAML KO: $f"; done
 ```
@@ -342,8 +378,9 @@ of the generated rules with the actual code (an unproven rule = 🔴 MAJOR). Fix
      api rolled back to the previous revision?").
    - **Baseline**: check commands and their result, with numbers.
    - **Expected from you**: create `.claude/settings.local.json` (gh token), re-read §5 of
-     `CLAUDE.md`, install the optional plugins chosen; with a Vercel target, the read-only
-     `DEPLOY_GUARD_TOKEN` in Vercel's environment and the first production redeploy after the adoption;
+     `CLAUDE.md`, install the optional plugins chosen; with a Vercel target, the Vercel procedure of
+     phase 4 step 7 (token, merge, redeploy without the Ignored Build Step, the probe failing until
+     then), with the exact command that gives the link to redeploy;
      the `in-flight` label if it could not be created; `allow_rebase_merge=false` when rebase merges
      are allowed.
    - **Next step**: `/opsx:onboard` for a first guided cycle, or the first `baseline-<domain>`
