@@ -25,11 +25,17 @@ How to publish a new version, and what users experience.
    checks
    that `.sdd/bin/` is byte-identical to `plugins/sdd-core/skills/sdd-init/templates/sdd/bin/`
    (`cmp` of the two Python files there; `TemplateCopyTest` of the matcher's suite compares every
-   file of the folder, `deploy-guard.sh` included, with its mode): change the template, then copy it.
+   file of the folder, `deploy-guard.sh` and `vercel-ignore.sh` included, with its mode): change the
+   template, then copy it.
    **`deploy-guard.sh`'s entry interface is frozen** (`<merged> <before> <trusted>`, `--vercel
    [globs]`, and `merge_conditions.py deploy-guard`'s options it uses): projects run the copy of their
    last deployed commit, older than the workflow step or `ignoreCommand` that calls it, so a changed
    interface refuses every deploy until the owner deploys by hand. Add, never rename or remove.
+   `vercel-ignore.sh` is the other way round: Vercel reads it from the **pushed** commit, like
+   `vercel.json`, and it calls the trusted commit's `deploy-guard.sh --vercel [globs]` — so it may
+   change, but only ever through that frozen form. Vercel refuses an `ignoreCommand` over 256
+   characters (and then fails every deployment): logic goes in the script, never in the command
+   (`VercelIgnoreScriptTest` checks the template's filled length).
    For a template change, also dry-run `sdd-init` on a throwaway project (one module and several
    modules if the change concerns `multi-module`) and check that no `{{…}}` or `sdd:` marker is left.
 3. **Bump `version`** in `plugins/<plugin>/.claude-plugin/plugin.json` of every plugin you changed
@@ -138,9 +144,10 @@ and keeps the project's `.conf`.
 
 Found by the WifiSense pilot of `sdd-init` 0.6.0 (2026-11-24), left for later on purpose:
 
-- **Roadmap path**: `docs/ROADMAP.md` is hard-coded in `improve-codebase-architecture`, `domain-modeling`,
-  `wayfinder` and `product-owner`; a project whose roadmap is split over several files has to move
-  its backlog and update process into `docs/ROADMAP.md`. A variable would remove that step.
+- **Roadmap path**: since 0.9.0, `domain-modeling`, `improve-codebase-architecture` and
+  `codebase-design` read the glossary, roadmap and ADR paths from `.sdd/docs.yaml`; `wayfinder`
+  (another plugin) still names `docs/ROADMAP.md`, and a roadmap split over several files still has
+  to keep its backlog and update process in the one file `roadmap` names.
 - **In-process scheduled jobs**: whether a backend's own scheduled tasks (`@Scheduled`…) count in
   `.sdd/deployment.yaml` `scheduled_jobs` when nothing deploys is not settled; the pilot wrote `[]`
   with a comment.

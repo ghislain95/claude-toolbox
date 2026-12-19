@@ -5,6 +5,68 @@ users when the `version` in the plugin's `.claude-plugin/plugin.json` changes (s
 [`MAINTAINING.md`](MAINTAINING.md)). After updating the plugin, run `/sdd-core:sdd-init --refresh` in
 each installed project to bring its generated files up to date.
 
+## 0.9.0 — 2026-12-19
+
+Plugin: `sdd-core` 0.9.0. Template defects found by the adoption of the kit in geomni (2026-12-18);
+WifiSense had patched the first one locally. Projects need `/sdd-core:sdd-init --refresh`: templates,
+`.sdd/bin/` (a new `vercel-ignore.sh`), `.sdd/docs.yaml` (new) and, with a Vercel target,
+`vercel.json` change. All of it is gate machinery: the owner merges the refresh.
+
+### Fixed
+- **BLOCKER — `openspec.yml` failed every framing pull request.** It ran `openspec validate --all`,
+  and the CLI (1.14.0) refuses a change without deltas ("Change must have at least one delta"): the
+  framing pull request (proposal and classification only) failed `merge-conditions`, then, once
+  merged, every pull request touching `openspec/` failed, and the deploy guard refused the commit.
+  The workflow now validates the specs (`--specs`), then only the changes past framing (with
+  `specs/`, or `skip_specs: true` in `.openspec.yaml`); `CLAUDE.md`, `CONTRIBUTING.md`,
+  `OPENSPEC_GUIDE.md`, `AGENT_TOOLBOX.md` and phase 5 of `sdd-init` say the same. *Refresh*: the
+  workflow and the docs are three-way merged.
+- **BLOCKER — Vercel refused `vercel.json`.** The inline `ignoreCommand` was 785 characters, and
+  Vercel accepts 256 at most: every deployment failed, production included. Its logic is now
+  `.sdd/bin/vercel-ignore.sh` (copied verbatim, replaced by `--refresh`, read from the pushed commit
+  like `vercel.json`), and the command is `bash {{VERCEL_ROOT}}.sdd/bin/vercel-ignore.sh <globs>; [ $?
+  -ne 1 ]` — `{{VERCEL_ROOT}}` (new) leads from Vercel's Root Directory back to the repository root
+  (`../`, or nothing); the trailing test turns a missing script into a skip. Phase 5 checks the length
+  and the path. *Refresh*: a `vercel.json` holding the former inline command is rewritten to call the
+  script (`references/adoption.md` §3).
+- **MAJOR — every Vercel preview was skipped.** `DEPLOY_GUARD_TOKEN` is set for Production only, so
+  in a preview the guard's download failed and the command skipped the build before the guard's own
+  preview rule could run. `vercel-ignore.sh` builds a preview (`VERCEL_ENV=preview`) before any
+  download. *Refresh*: comes with the script.
+- **MAJOR — a pull request touching only a renamed process doc was merged by the agent alone.** The
+  matcher knows the kit's process docs by their names only, so an adopted project's
+  `docs/<Project>_OpenSpec_Guide.md` was prose, `gates: none`. Adoption (§1b) and phase 4 of
+  `sdd-init` now require every process doc kept under its own name in `gate_machinery`, and
+  `merge_conditions.py validate .sdd/triggers.yaml` prints a `process doc?` line for each likely one
+  left unprotected (advice: the exit code is unchanged). *Refresh*: lists them and adds them with the
+  owner's agreement.
+- **MAJOR — `merge-conditions` stayed pending for ever.** `CLAUDE.md` §7 pushed the branch after the
+  harness and verify, while the harness posts its status only on a pushed head, and nothing said who
+  posted it later or what a commit after them (a CI fix) needed. The branch is now pushed as soon as
+  the first task group is committed; the harness pushes before posting when the head is not pushed;
+  a commit after the harness and verify means a harness re-run on the new commits only (`review.md`
+  gains a `## Re-run` section), `/opsx:verify`, and both statuses posted again. *Refresh*:
+  `CLAUDE.md` and `CONTRIBUTING.md` are merged; the harness is in the plugin.
+- **MAJOR — the Vercel probe could not tell a deployment from a skip.** It read the deployments API
+  (403 with the fine-grained token `settings.local.example.json` recommends), and Vercel's commit
+  status is `success` for a build its Ignored Build Step canceled too. The probe of
+  `OPENSPEC_GUIDE.md` §8 and of the `deployment.yaml` template now reads the `Vercel` commit status's
+  description, `Deployment has completed`. *Refresh*: `.sdd/deployment.yaml` is never rewritten — the
+  report flags a Vercel probe that reads the deployments API or only the `state`, with the new one.
+- **MINOR — the Vercel adoption steps were not usable as written.** The `sdd-init` report now gives
+  them in order — the token (Production), the merge, then one redeploy of the merge's skipped
+  production deployment with "Use project's Ignore Build Step" **unticked** — with the command that
+  gives the direct link (the `target_url` of the `Vercel` status: the deployments list hides canceled
+  deployments), and says that the Vercel target's first probe fails until then, by construction:
+  never a rollback.
+- **MINOR — adopted projects kept vendored copies of two skills.** `domain-modeling` and
+  `improve-codebase-architecture` (and `codebase-design`) hard-coded `docs/GLOSSARY.md`,
+  `docs/ROADMAP.md` and `docs/adr/`; they now read `.sdd/docs.yaml` (`glossary`, `roadmap`, `adr` —
+  a folder or a single file —, `adr_template`; `null` for what the project does not keep), written by
+  `sdd-init` and checked by `merge_conditions.py validate`. `ADR-000-template.md` is a row of the
+  adoption table, no longer written against a project rule. *Refresh*: creates `.sdd/docs.yaml` when
+  absent, with the paths the project uses; the vendored copies can then be replaced by the plugin's.
+
 ## 0.8.0 — 2026-11-30
 
 Plugin: `sdd-core` 0.8.0. Fixes from the first adoption of the kit in a real project (WifiSense, 44
