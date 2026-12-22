@@ -115,7 +115,8 @@ new session) — the artifacts carry the memory.
 ## 5. Useful CLI
 
 ```bash
-openspec validate --all     # before every commit touching openspec/
+openspec validate --specs                 # before every commit touching openspec/
+openspec validate <id> --type change      # each change past framing (specs/ or skip_specs: true)
 openspec list               # changes in progress
 openspec status             # state of a change's artifacts
 openspec update             # after an upgrade of the npm package (regenerates /opsx:* and skills)
@@ -197,7 +198,11 @@ gate_machinery:                                       # never waivable
   `.claude/hooks/**`, `.claude/settings.json`, `**/.gitattributes`, `.gitmodules`,
   `openspec/config.yaml`, `**/vercel.json` (wherever Vercel's root directory puts it: it carries the
   deploy guard); add the project's own (release scripts, deploy
-  configuration). Adding, changing or deleting any `openspec/changes/**/classification.yaml` outside
+  configuration) and every process doc kept under a name of its own — the matcher only knows the
+  kit's `docs/CONTRIBUTING.md`, `OPENSPEC_GUIDE.md`, `AGENT_TOOLBOX.md` and `GRAPHIFY.md`, so a renamed
+  one would be judged prose, a `docs` pull request the agent merges alone (`python3
+  .sdd/bin/merge_conditions.py validate .sdd/triggers.yaml` prints a `process doc?` line for each
+  likely one). Adding, changing or deleting any `openspec/changes/**/classification.yaml` outside
   a framing pull request is gate machinery too, whether or not `{{DEFAULT_BRANCH}}` already has it
   (the archive pull request's identical move excepted).
 - Read from `{{DEFAULT_BRANCH}}` only: a pull request that edits this file is judged by the previous
@@ -284,9 +289,12 @@ targets:                                   # or, for a project whose merge deplo
       command: vercel rollback --yes --token $VERCEL_TOKEN
       note: "Rolling back turns off the automatic assignment of the production domain: once a fix is deployed, `vercel promote <its deployment url> --yes` (or `vercel rollback --undo`) turns it back on, then probe the served revision again"
     probes:
-      # first: production serves the merged commit (the GitHub deployment Vercel reports for the sha)
-      - command: "gh api 'repos/{owner}/{repo}/deployments?sha={sha}&environment=Production' --jq '.[0].id' | xargs -I{} gh api 'repos/{owner}/{repo}/deployments/{}/statuses' --jq '.[0].state'"
-        expect: '^success$'
+      # first: production serves the merged commit — the `Vercel` commit status of the sha, by its
+      # description: Vercel also posts `state: success` for a build its Ignored Build Step canceled
+      # ("Canceled by Ignored Build Step"), and the deployments API answers 403 to the agent's
+      # fine-grained token. A repository linked to several Vercel projects has one context per project.
+      - command: "gh api 'repos/{owner}/{repo}/commits/{sha}/statuses' --jq '[.[] | select(.context == \"Vercel\")][0].description'"
+        expect: '^Deployment has completed$'
       - command: "curl -fsS -o /dev/null https://www.example.com/"
 scheduled_jobs:                            # jobs that run the merged code later
   - name: nightly-etl
@@ -299,6 +307,12 @@ scheduled_jobs:                            # jobs that run the merged code later
 - `{sha}` in a probe stands for the merged commit being verified. **The first probe of a target
   asserts that it serves that commit**: a target that did not deploy the sha (the guard refused it,
   the build failed, a rollback is still in place) fails the verification like a broken endpoint.
+  Read what the platform says it **deployed**, never a bare success flag: Vercel's commit status is
+  `success` for a skipped build too, so its probe matches the description `Deployment has completed`.
+  **Vercel, right after the adoption**: until the owner's first production redeploy without the
+  Ignored Build Step, every production build is skipped (the last deployment has no guard to
+  download), so this probe fails on every merge by construction — report it to the owner, never
+  roll back or revert for it.
 - Every target has a `trigger`, a `rollback` command and at least one probe; `deploys_nothing: true`
   excludes targets (and so any rollback). `unconfirmed: true` marks a value no file of the repository
   proves (a target, a rollback, a probe, a job): `python3 .sdd/bin/merge_conditions.py validate
@@ -388,8 +402,8 @@ enforce: the owner's gates.** The agent acts with the owner's token, so an owner
 merge look the same server-side; a gate is kept by the merge route (client-side) and by the owner
 merging gated pull requests. Any gate therefore passes the guard.
 
-`.sdd/bin/deploy-guard.sh` runs first in each deploy job and in `deploy-alert.yml`, and as Vercel's
-`ignoreCommand`; it never reads `merge-conditions`. **Its code is read from a trusted commit, never
+`.sdd/bin/deploy-guard.sh` runs first in each deploy job and in `deploy-alert.yml`, and in Vercel's
+`ignoreCommand` (through `.sdd/bin/vercel-ignore.sh`, which downloads it); it never reads `merge-conditions`. **Its code is read from a trusted commit, never
 from the pushed one**: the owner's reset commit (below) if set, else the last commit the workflow ran
 successfully on (Vercel: the last production deployment, `VERCEL_GIT_PREVIOUS_SHA`), else the default
 branch before the push — a candidate is trusted only when it is on the pushed commit's
@@ -434,13 +448,20 @@ skip, and anything but the guard's own "build" skips); in both cases `deploy-ale
 labelled `deploy-refused`, and while one is open the merge route refuses every agent merge. The owner
 resolves it — a pull request that reverts the refused commit exactly — and closes the issue.
 **Re-running a skipped Vercel production build**: once the cause is fixed, the next guarded push
-builds; to deploy the current commit at once, Vercel → Deployments → Redeploy, with "Use project's
-Ignore Build Step" ticked (the guard judges it again). Unticking it deploys unguarded: owner only,
-after review — also how the first production deployment after the adoption is made (until then
-`VERCEL_GIT_PREVIOUS_SHA` points at a commit without the guard, so every build is skipped).
+builds; to deploy the current commit at once, open its skipped deployment — Vercel's deployments list
+hides canceled ones, so go through the `target_url` of the `Vercel` commit status: `gh api
+"repos/{owner}/{repo}/commits/<sha>/statuses" --jq '[.[] | select(.context == "Vercel")][0].target_url'`
+— then ⋯ → Redeploy, with "Use project's Ignore Build Step" ticked (the guard judges it again).
+Unticking it deploys unguarded: owner only, after review — also how the first production deployment
+after the adoption is made, in this order: `DEPLOY_GUARD_TOKEN` set (Production), the adoption pull
+request merged, then its skipped production deployment redeployed with the box **unticked** (until
+then `VERCEL_GIT_PREVIOUS_SHA` points at a commit without the guard, so every build is skipped, and
+the first probe of the Vercel target fails on every merge: not a failed deploy, never rolled back).
+Previews always build: `vercel-ignore.sh` lets them through before any download, so they need no
+token.
 
-What is not covered: the workflow files and `vercel.json` run from the pushed commit (GitHub and
-Vercel read them there) — the agent's token has no `workflow` permission and both are gate
+What is not covered: the workflow files, `vercel.json` and `.sdd/bin/vercel-ignore.sh` run from the
+pushed commit (GitHub and Vercel read them there) — the agent's token has no `workflow` permission and both are gate
 machinery, but a direct push by the owner is not stopped; a deploy made outside these pipelines; the
 gates (above). **A renamed deploy workflow** has no successful run under its new name, so its first
 run trusts `before` and commits refused before the rename are not judged again: only the owner can
@@ -449,8 +470,8 @@ rename a workflow (the agent has no `workflow` permission), and sets the reset v
 dispatched on, so an older branch whose deploy workflow predates the guard can deploy unguarded with
 any token that has Actions write; the fix is deploy credentials bound to the default branch and to the
 deploy workflow (Workload Identity Federation with conditions on `assertion.ref` and
-`job_workflow_ref`), or deleting such branches. **Vercel's clone is shallow** (10 commits): the
-`ignoreCommand` deepens it with the read-only token before checking that the last production
+`job_workflow_ref`), or deleting such branches. **Vercel's clone is shallow** (10 commits):
+`vercel-ignore.sh` deepens it with the read-only token before checking that the last production
 deployment is on the first-parent line; if that fetch fails, production builds are skipped (fail
 closed) — check it on the first production build. Follow-ups: an identity of its own for the agent (a GitHub App) with GitHub Pro rulesets
 on `{{DEFAULT_BRANCH}}`; deploy credentials (Workload Identity Federation) bound to `{{DEFAULT_BRANCH}}`.

@@ -15,6 +15,14 @@ Read [VOCABULARY.md](../codebase-design/VOCABULARY.md) first and use its terms e
 **depth**, **seam**, **adapter**, **leverage**, **locality**, the deletion test, "one adapter =
 hypothetical seam, two = real"). Domain names come from `docs/GLOSSARY.md`.
 
+**Paths.** `docs/GLOSSARY.md`, `docs/ROADMAP.md` and `docs/adr/` below are the kit's defaults. Read
+`.sdd/docs.yaml` first when it exists: its `glossary`, `roadmap`, `adr` (a folder, or a single file
+of decisions) and `adr_template` are the project's own paths, and replace those names everywhere in
+this skill. A `null` value means the project keeps no such file: never create one, say so instead.
+The `Last architecture audit:` line and the "Backlog — flagged work" section live in the roadmap
+the file names (literals, never translated); a roadmap without them gets them added, in its own
+language around them.
+
 Read-only on source code: this skill produces a report and a framing, never a refactor.
 
 ## Ground rules

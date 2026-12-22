@@ -86,9 +86,11 @@ Python guardrail; vendored skills; a backlog file instead of a roadmap). Excerpt
 | `openspec/` already initialised | No `openspec init`. `openspec update` to refresh the commands: it rewrites every generated `/opsx:*` command and `openspec-*` skill older than the CLI (often a few dozen files) — expected, and listed as one row of the mapping table so the owner is not surprised. `config.yaml`: merge `context` and `rules` (add the template rules that are missing). Existing specs are **not** touched. |
 | `docs/*.md` with the same name | Merge section by section; whatever contradicts the observed code is flagged in the report (not silently fixed). |
 | Existing CI | Only add `openspec.yml`, `tooling.yml` and (option `github`) `merge-conditions.yml`, whose `workflow_run.workflows` lists the existing pull-request workflows by `name:`; don't touch the existing workflows — except the deploy workflows (next row). |
-| Existing deploy workflows (option `github` + `deploys`) | The guard block of `templates/github/workflows/deploy.yml` is merged at the top of the job that deploys (`concurrency: deploy-${{ github.workflow }}`, `workflow_dispatch`, full-history checkout without persisted credentials, the "Deploy guard" step that reads the guard from the last deployed commit), the project's steps kept unchanged after it; `deploy-alert.yml` added. Show the diff of each at gate 1. Vercel: after the adoption is merged, the owner redeploys production once without the Ignored Build Step (the last deployment has no guard yet). |
-| `vercel.json` | Add `ignoreCommand` (`templates/vercel/vercel.json`); keep every other key. An existing `ignoreCommand`, or an Ignored Build Step set in Vercel's settings (a `vercel.json` value overrides it), is shown to the owner, who decides. |
+| Existing deploy workflows (option `github` + `deploys`) | The guard block of `templates/github/workflows/deploy.yml` is merged at the top of the job that deploys (`concurrency: deploy-${{ github.workflow }}`, `workflow_dispatch`, full-history checkout without persisted credentials, the "Deploy guard" step that reads the guard from the last deployed commit), the project's steps kept unchanged after it; `deploy-alert.yml` added. Show the diff of each at gate 1. Vercel: the Vercel procedure of `SKILL.md` phase 4 step 7 (token, merge, one production redeploy without the Ignored Build Step, the probe failing until then). |
+| `vercel.json` | Add `ignoreCommand` (`templates/vercel/vercel.json`, `{{VERCEL_ROOT}}` from Vercel's Root Directory) and copy `.sdd/bin/vercel-ignore.sh`; keep every other key. Never inline the script's logic in the command: Vercel refuses an `ignoreCommand` over 256 characters, and then every deployment fails. An existing `ignoreCommand`, or an Ignored Build Step set in Vercel's settings (a `vercel.json` value overrides it), is shown to the owner, who decides; logic of the project's own that must stay goes into a script beside it, never into the command. |
 | `.sdd/deployment.yaml` | Created when absent (phase 4 step 7 of `SKILL.md`), never rewritten: it is the project's own. |
+| Process docs kept under the project's own names (e.g. `docs/<Project>_OpenSpec_Guide.md` for `OPENSPEC_GUIDE.md`, `docs/<Project>_Agent_Toolbox.md` for `AGENT_TOOLBOX.md`, a renamed `CONTRIBUTING.md` or `GRAPHIFY.md`, or any doc that carries rules the agents follow: the cycle, the merge route, the gates) | **Each one is added to `gate_machinery.paths` of `.sdd/triggers.yaml`** (phase 4 step 6 of `SKILL.md`), with a comment naming the kit doc it stands for. The matcher only knows the kit's own names (`docs/contributing.md`, `docs/openspec_guide.md`, `docs/agent_toolbox.md`, `docs/graphify.md`): without the entry, a pull request touching only such a doc is judged `docs`, `gates: none`, and the agent merges a change of the rules alone. `merge_conditions.py validate .sdd/triggers.yaml` prints a `process doc?` line for each likely one it finds unprotected: each goes in, or to the report as "not a process doc" with the reason. |
+| `docs/GLOSSARY.md`, `docs/ROADMAP.md`, `docs/adr/` under other names or not at all (a glossary named after the project, the backlog as roadmap, decisions in one file, a rule "no `docs/adr/`") | Keep the project's files and rules; write their paths in `.sdd/docs.yaml` (`templates/sdd/docs.yaml`), which the plugin skills (`sdd-core:domain-modeling`, `sdd-core:improve-codebase-architecture`, `sdd-core:codebase-design`) read instead of the kit's defaults — so their vendored copies can be **replaced** by the plugin's. `ADR-000-template.md` is a row of the table like any kit file: not written when the project records no ADRs or keeps its own format (`adr_template: null`). |
 
 With the files written, show the owner the diff of every merged file (summary: sections added /
 kept / in conflict) before the commit.
@@ -130,8 +132,8 @@ project with a marker in both `CLAUDE.md` and `.claude/CLAUDE.md` gets a notice 
    `.claude/settings.local.example.json`, `.claude/launch.json` (option `ui`), the kit's CI workflows,
    `merge-conditions.yml` included (option `github`; its `workflow_run.workflows` list is read back
    from the current file and completed with any pull-request workflow it misses)).
-   `.sdd/harness.yaml`, `.sdd/triggers.yaml` and `.sdd/deployment.yaml` are the project's own
-   settings: created from phase 4 steps 5, 6 and 7 of `SKILL.md` when absent (for
+   `.sdd/harness.yaml`, `.sdd/triggers.yaml`, `.sdd/deployment.yaml` and `.sdd/docs.yaml` are the
+   project's own settings: created from phase 4 steps 5, 6 and 7 of `SKILL.md` when absent (for
    `deployment.yaml`, with the deploy guard's wiring, `deploy-alert.yml` and the `in-flight` label of
    step 7), never rewritten when present (new keys of the template are listed in the report).
    `.claude/settings.json` keeps its JSON union, the hook files are replaced (step 4). Every other
@@ -182,7 +184,8 @@ project with a marker in both `CLAUDE.md` and `.claude/CLAUDE.md` gets a notice 
      marker is left (phase 5: `git diff --cached --check` on everything staged and the marker grep over
      every path of the manifest).
 4. Files copied verbatim (hook `.sh`/`.pl`/`.test.sh`, `.sdd/bin/merge_conditions.py`,
-   `.sdd/bin/test_merge_conditions.py` and `.sdd/bin/deploy-guard.sh`): replaced, then `bash .claude/hooks/block-git-writes.test.sh`
+   `.sdd/bin/test_merge_conditions.py`, `.sdd/bin/deploy-guard.sh` and `.sdd/bin/vercel-ignore.sh`,
+   created when absent): replaced, then `bash .claude/hooks/block-git-writes.test.sh`
    and `python3 .sdd/bin/test_merge_conditions.py`. The local `.conf` is kept, its values unchanged,
    except for the settings the kit removed or added:
    - **`ALLOW_PR_MERGE` removed** (with the `autonomy-*` levels): delete the line. Who merges is now
@@ -217,6 +220,22 @@ project with a marker in both `CLAUDE.md` and `.claude/CLAUDE.md` gets a notice 
    This applies to `CLAUDE.md`, `AGENTS.md`, `docs/CONTRIBUTING.md` and any doc or skill of the
    project that carries such a command (search them for `origin/<default>`, `worktree add`,
    `gh pr merge`).
+   **Settings the kit no longer writes the same way** — the project's own files, so changed as local
+   changes listed in the report and the commit body (all gate machinery: the owner merges the refresh):
+   - a `vercel.json` whose `ignoreCommand` holds the former inline command (it starts with `if [ -n
+     "$VERCEL_GIT_PREVIOUS_SHA" ]`, often over Vercel's 256-character limit, so every deployment
+     fails) → the template's command, `bash {{VERCEL_ROOT}}.sdd/bin/vercel-ignore.sh <the same globs>;
+     [ $? -ne 1 ]`, with `vercel-ignore.sh` copied (step 4 above), and phase 5's length check;
+   - `.sdd/deployment.yaml` is never rewritten, but a Vercel target whose first probe reads the
+     deployments API (`repos/…/deployments`: 403 with the agent's fine-grained token) or only the
+     `state` of the `Vercel` commit status (`success` for a build the Ignored Build Step canceled, too)
+     is reported, with the probe of `docs/OPENSPEC_GUIDE.md` §8 to put in its place: the description
+     of the `Vercel` status, `Deployment has completed`;
+   - process docs the project keeps under its own names, missing from `gate_machinery.paths` of
+     `.sdd/triggers.yaml` (§1b; `merge_conditions.py validate .sdd/triggers.yaml` prints a `process
+     doc?` line for each likely one) → added, with the owner's agreement in the report;
+   - no `.sdd/docs.yaml` → created from `templates/sdd/docs.yaml` with the paths the project
+     actually uses (its glossary, roadmap and ADRs; §1b).
 5. Never touch: `openspec/specs/`, `openspec/changes/`, the reverse-documentation (`ARCHITECTURE.md`,
    module docs, glossary, ADRs, roadmap) — it belongs to the project.
 6. Phase 5 of `SKILL.md` (checks), then one commit `chore(sdd-init): refresh workflow to <version>`

@@ -28,7 +28,9 @@ targets:
       # how it is turned back on (`vercel promote <deployment url> --yes` once a fix is deployed).
     probes:                                            # exit 0, and `expect` (a regex) found in the output when given
       # The first probe asserts the target serves the merged commit ({sha}): a target that did not
-      # deploy it fails the verification. Vercel: the GitHub deployment status for {sha} (Production).
+      # deploy it fails the verification. Vercel: the description of the `Vercel` commit status of {sha}
+      # (`Deployment has completed`; its `state` is `success` for a skipped build too, and the deployments
+      # API answers 403 to the agent's token) — the probe of docs/OPENSPEC_GUIDE.md §8.
       - command: gcloud run services describe api --region europe-west1 --format 'value(spec.template.spec.containers[0].image)'
         expect: ':{sha}$'
       - command: curl -fsS https://api.example.com/health

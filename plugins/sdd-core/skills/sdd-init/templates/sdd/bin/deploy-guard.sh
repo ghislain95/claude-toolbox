@@ -8,7 +8,8 @@
 # This script and the merge_conditions.py it runs are read from a TRUSTED commit — the target's last
 # deployed commit, else the default branch before the push — never from the pushed one, so a merge
 # cannot rewrite the guard that judges it. The entry point (the deploy workflow's step, Vercel's
-# ignoreCommand) extracts this file from that commit and passes the commit on.
+# ignoreCommand through .sdd/bin/vercel-ignore.sh) extracts this file from that commit and passes the
+# commit on.
 #
 #   deploy-guard.sh <merged-sha> <before-sha> <trusted-sha>
 #       A GitHub Actions deploy job and the deploy-alert workflow. Exit 0 = deploy; 1 = refused, 2 =
@@ -18,12 +19,13 @@
 #       run on the default branch (GITHUB_REF), and its commit's first parent stands for `before`.
 #
 #   deploy-guard.sh --vercel [<glob>...]
-#       Vercel's `ignoreCommand`, whose convention is inverted: exit 1 = build, exit 0 = skip. The
-#       trusted commit is VERCEL_GIT_PREVIOUS_SHA (the last production deployment). A build that is
-#       not explicitly a preview (VERCEL_ENV=preview) is guarded: it exits 1 only when the guard
-#       says deploy and a path matching one of the globs changed since that deployment (every path
-#       when none is given), and 0 in every other case. The ignoreCommand turns any other exit code
-#       (a missing file, a crash) into a skip too. Previews never reach production: they build.
+#       Vercel's `ignoreCommand`, run by .sdd/bin/vercel-ignore.sh; the convention is inverted: exit
+#       1 = build, exit 0 = skip. The trusted commit is VERCEL_GIT_PREVIOUS_SHA (the last production
+#       deployment). A build that is not explicitly a preview (VERCEL_ENV=preview) is guarded: it
+#       exits 1 only when the guard says deploy and a path matching one of the globs changed since
+#       that deployment (every path when none is given), and 0 in every other case. vercel-ignore.sh
+#       turns any other exit code (a missing file, a crash) into a skip too. Previews never reach
+#       production: they build (vercel-ignore.sh lets them through before downloading this file).
 #
 # Repository: GITHUB_REPOSITORY, or VERCEL_GIT_REPO_OWNER/VERCEL_GIT_REPO_SLUG. Commit (Vercel):
 # VERCEL_GIT_COMMIT_SHA. Token, read-only (Contents, Pull requests, Actions, Metadata):

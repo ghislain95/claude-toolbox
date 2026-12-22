@@ -36,8 +36,26 @@ jobs:
       - name: Install OpenSpec CLI (pinned)
         run: npm install -g @fission-ai/openspec@{{OPENSPEC_VERSION}}
 
-      - name: Validate all specs and changes
-        run: openspec validate --all
+      # Not `openspec validate --all`: a change at the framing stage (proposal + classification.yaml,
+      # merged into the default branch by the framing pull request before /opsx:ff writes its deltas)
+      # has no specs/ yet, and the CLI refuses a change without deltas ("Change must have at least one
+      # delta"). That would fail the framing pull request, then every pull request touching openspec/
+      # until the change's deltas land. Validate the specs, then every change past framing: one with
+      # specs/, or one that declares `skip_specs: true` in its .openspec.yaml.
+      - name: Validate the specs and every change past framing
+        run: |
+          set -euo pipefail
+          openspec validate --specs
+          for dir in openspec/changes/*/; do
+            [ -d "$dir" ] || continue
+            id=$(basename "$dir")
+            [ "$id" = archive ] && continue
+            if [ -d "${dir}specs" ] || grep -qs '^skip_specs: *true' "${dir}.openspec.yaml"; then
+              openspec validate "$id" --type change
+            else
+              echo "Skipping $id: framing stage, no deltas yet"
+            fi
+          done
 
   hand-edit-guard:
     runs-on: ubuntu-latest

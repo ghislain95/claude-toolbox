@@ -23,8 +23,12 @@ Subcommands
             1 = refused, 2 = cannot judge (refused too), 3 = nothing under `--paths` changed (skip,
             no alert), 4 = the adoption merge (refused, expected). One line on stdout says why.
             Run through `.sdd/bin/deploy-guard.sh`, which maps the exit code for each platform.
-  validate  Check `triggers.yaml` / `classification.yaml` / `revert.yaml` / `deployment.yaml` files
-            against their schema; prints the values a deployment profile marks `unconfirmed`.
+  validate  Check `triggers.yaml` / `classification.yaml` / `revert.yaml` / `deployment.yaml` /
+            `docs.yaml` files against their schema; prints the values a deployment profile marks
+            `unconfirmed`, and for a triggers.yaml in a git checkout, a `process doc?` line for each
+            tracked doc whose name looks like a process doc (the kit's, renamed) and that would be
+            judged prose — a `docs` pull request the agent merges alone — for lack of a
+            `gate_machinery` entry. Both kinds of line are advice: the exit code counts errors only.
 
 The status description is `gates: <gates>[ - <reasons>]; base <sha7>` — `base` is the default-branch
 commit the verdict was computed against, always last, so the merge rule can compare it with the
@@ -66,6 +70,9 @@ CLASSIFICATION_FILE = "classification.yaml"
 REVERT_FILE = "revert.yaml"
 REVERT_BRANCH = "revert/"
 DEPLOYMENT_FILE = "deployment.yaml"
+# Where the project keeps the docs the sdd-core skills read (glossary, roadmap, ADRs).
+DOCS_FILE = "docs.yaml"
+DOCS_KEYS = ("glossary", "roadmap", "adr", "adr_template")
 SHA = re.compile(r"^[0-9a-f]{40}$")
 # Gate machinery that is always protected, even when triggers.yaml omits it: everything that changes
 # what CI or this check does.
@@ -117,6 +124,10 @@ NOT_PROSE = (
     "docs/agent_toolbox.md",
     "docs/graphify.md",
 )
+# A name that suggests a process doc — the kit's own docs kept under a project's name in an adoption
+# (`docs/<Project>_OpenSpec_Guide.md`), or a doc of agent rules. Such a doc steers what agents do and how
+# they merge, so it belongs in `gate_machinery`; `validate` only flags it (lower-case file name).
+PROCESS_DOC_HINT = re.compile(r"openspec|contribut|toolbox|graphify|agent|guardrail")
 # A line a site generator compiles (MDX's `import` / `export`, lower case as MDX writes them; a `<script`
 # tag in any case, e.g. VitePress's `<script setup>`), searched in the whole file as merged, not only in
 # the added lines: an edit inside an existing script block adds no such line, and is code all the same.
@@ -500,6 +511,31 @@ def load_revert(text, change=None):
     if errors:
         return None, errors
     return {"revert_of": data["revert_of"], "merge_commits": list(commits), "reason": data["reason"]}, []
+
+
+def load_docs(text):
+    """Parse docs.yaml. Returns (paths or None, errors): each of `DOCS_KEYS` is a path relative to the
+    repository root, or null for what the project does not keep."""
+    data, errors = _yaml_mapping(text, DOCS_FILE)
+    if data is None:
+        return None, errors
+    for key in sorted(set(data) - set(DOCS_KEYS), key=str):
+        errors.append(f"{DOCS_FILE}: unknown key {key!r}")
+    for key in DOCS_KEYS:
+        if key not in data:
+            errors.append(f"{DOCS_FILE}: {key}: missing (a path from the repository root, or null)")
+            continue
+        value = data[key]
+        if value is None:
+            continue
+        if (not _text(value) or value != value.strip() or value.startswith(("/", "~"))
+                or ".." in value.replace("\\", "/").split("/")):
+            errors.append(f"{DOCS_FILE}: {key}: expected a path from the repository root (no `..`), or null")
+    if data.get("adr") is None and data.get("adr_template") is not None:
+        errors.append(f"{DOCS_FILE}: adr_template: set while adr is null (no place for decisions)")
+    if errors:
+        return None, errors
+    return {key: data[key] for key in DOCS_KEYS}, []
 
 
 def _globs(value, where: str, errors: list) -> list:
@@ -1668,9 +1704,45 @@ def target_scope(repo: str, trusted: str, name: str):
 # --------------------------------------------------------------------------------------------
 
 
-def validate_files(paths, unconfirmed=None) -> list:
+def process_doc_hints(triggers_path: str, triggers) -> list:
+    """Tracked docs of the checkout holding `triggers_path` whose file name looks like a process doc
+    (`PROCESS_DOC_HINT`) and that the agent could still merge alone as a docs pull request: neither the
+    kit's own names (`NOT_PROSE`) nor the gate machinery protect them, and no gate's `paths` trigger
+    opens a gate on them (the owner would merge). The glossary, roadmap and ADRs a valid `docs.yaml`
+    beside `triggers_path` names are the project's prose, never flagged. Empty outside a git checkout."""
+    machinery = triggers["gate_machinery"]
+    gated = [glob for gate in GATES for glob in triggers[gate]["paths"]]
+    owned: list = []
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(triggers_path)), DOCS_FILE), encoding="utf-8") as handle:
+            docs, _ = load_docs(handle.read())
+    except OSError:
+        docs = None
+    if docs:
+        owned = [docs[key].rstrip("/") for key in ("glossary", "roadmap", "adr") if docs[key]]
+    folder = os.path.dirname(os.path.abspath(triggers_path))
+    try:
+        top = git(folder, "rev-parse", "--show-toplevel").strip()
+        listed = git(top, "ls-files", "-z", "-s")
+    except (GitError, OSError):
+        return []
+    hints = []
+    for record in listed.split("\0"):
+        if "\t" not in record:
+            continue
+        meta, path = record.split("\t", 1)
+        entry = Entry("M", path, "", "", meta.split()[0], meta.split()[0])
+        if (prose_path(entry, machinery) and PROCESS_DOC_HINT.search(os.path.basename(path).lower())
+                and not any(glob_match(glob, path) for glob in gated)
+                and not any(path == own or path.startswith(own + "/") for own in owned)):
+            hints.append(path)
+    return hints
+
+
+def validate_files(paths, unconfirmed=None, hints=None) -> list:
     """Schema errors of each file; `unconfirmed`, a list, receives `<file>: <value>` for every value a
-    deployment profile marks `unconfirmed: true` (valid, but to be confirmed by the owner)."""
+    deployment profile marks `unconfirmed: true` (valid, but to be confirmed by the owner); `hints`, a
+    list, receives `<file>: <doc>` for each doc `process_doc_hints` finds unprotected by a triggers.yaml."""
     errors = []
     for path in paths:
         name = os.path.basename(path)
@@ -1682,7 +1754,9 @@ def validate_files(paths, unconfirmed=None) -> list:
             continue
         folder = os.path.basename(os.path.dirname(os.path.abspath(path)))
         if name == "triggers.yaml":
-            _, found = load_triggers(text)
+            triggers, found = load_triggers(text)
+            if hints is not None and not found:
+                hints.extend(f"{path}: {doc}" for doc in process_doc_hints(path, triggers))
         elif name == CLASSIFICATION_FILE:
             _, found = load_classification(text, folder)
         elif name == REVERT_FILE:
@@ -1691,8 +1765,10 @@ def validate_files(paths, unconfirmed=None) -> list:
             _, found, values = load_deployment(text)
             if unconfirmed is not None:
                 unconfirmed.extend(f"{path}: {value}" for value in values)
+        elif name == DOCS_FILE:
+            _, found = load_docs(text)
         else:
-            found = [f"not a triggers.yaml, {CLASSIFICATION_FILE}, {REVERT_FILE} or {DEPLOYMENT_FILE} file"]
+            found = [f"not a triggers.yaml, {CLASSIFICATION_FILE}, {REVERT_FILE}, {DEPLOYMENT_FILE} or {DOCS_FILE} file"]
         errors.extend(f"{path}: {message}" for message in found)
     return errors
 
@@ -1742,7 +1818,7 @@ def main(argv=None) -> int:
     guard_parser.add_argument("--verdict-file", help="also write the verdict there, as JSON (code, outcome, reason)")
 
     validate_parser = commands.add_parser(
-        "validate", help="check triggers.yaml / classification.yaml / revert.yaml / deployment.yaml files")
+        "validate", help="check triggers.yaml / classification.yaml / revert.yaml / deployment.yaml / docs.yaml files")
     validate_parser.add_argument("files", nargs="+")
 
     args = parser.parse_args(argv)
@@ -1773,9 +1849,13 @@ def main(argv=None) -> int:
         return 1 if result["errors"] or result["unaccounted"] else 0
     if args.command == "validate":
         unconfirmed: list = []
-        errors = validate_files(args.files, unconfirmed)
+        hints: list = []
+        errors = validate_files(args.files, unconfirmed, hints)
         for value in unconfirmed:
             print(f"unconfirmed: {value}")
+        for hint in hints:
+            print(f"process doc?: {hint} — judged prose (a docs pull request the agent merges alone): add it "
+                  f"to gate_machinery.paths if it carries rules the agents follow")
         for message in errors:
             print(message, file=sys.stderr)
         return 1 if errors else 0

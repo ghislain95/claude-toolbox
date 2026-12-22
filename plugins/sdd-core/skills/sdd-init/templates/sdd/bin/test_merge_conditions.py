@@ -2145,6 +2145,182 @@ class DeployGuardScriptTest(unittest.TestCase):
         self.assertEqual(self.vercel(0, DEPLOY_GUARD_PYTHON=missing)[0], 0)
 
 
+VERCEL_IGNORE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vercel-ignore.sh")
+# The guard vercel-ignore.sh downloads: logs its arguments, answers FAKE_GUARD.
+FAKE_GUARD = """#!/usr/bin/env bash
+printf 'guard %s\\n' "$*" >> "$FAKE_LOG"
+exit "${FAKE_GUARD:-1}"
+"""
+FAKE_GUARD_CURL = """#!/usr/bin/env bash
+printf 'curl %s\\n' "$*" >> "$FAKE_LOG"
+[ "${FAKE_CURL:-0}" = 0 ] || exit "$FAKE_CURL"
+while [ $# -gt 0 ]; do [ "$1" = -o ] && { cp "$FAKE_GUARD_FILE" "$2"; exit 0; }; shift; done
+exit 1
+"""
+# git: `fetch` is logged and answers FAKE_FETCH (no network); anything else is the real git.
+FAKE_GIT = """#!/usr/bin/env bash
+for argument in "$@"; do
+  if [ "$argument" = fetch ]; then printf 'git %s\\n' "$*" >> "$FAKE_LOG"; exit "${FAKE_FETCH:-0}"; fi
+done
+exec @GIT@ "$@"
+"""
+
+
+def toolbox_template(*parts):
+    """A file of the sdd-init templates when this suite runs in the toolbox (templates/sdd/bin/ or the
+    installed copy .sdd/bin/), else None: a project has no templates."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    for root in (os.path.join(here, "..", ".."),
+                 os.path.join(here, "..", "..", "plugins", "sdd-core", "skills", "sdd-init", "templates")):
+        path = os.path.join(root, *parts)
+        if os.path.isfile(path) and os.path.isfile(os.path.join(root, "VARIABLES.md")):
+            return path
+    return None
+
+
+class VercelIgnoreScriptTest(unittest.TestCase):
+    """vercel-ignore.sh, Vercel's Ignored Build Step: previews build before any download, production runs
+    the guard of the last production deployment, anything else skips; and vercel.json's command."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp(prefix="vercel-ignore-")
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        self.bin = os.path.join(self.folder, "bin")
+        os.makedirs(self.bin)
+        real_git = shutil.which("git")
+        for name, text in (("curl", FAKE_GUARD_CURL), ("git", FAKE_GIT.replace("@GIT@", real_git))):
+            with open(os.path.join(self.bin, name), "w") as handle:
+                handle.write(text)
+            os.chmod(os.path.join(self.bin, name), 0o755)
+        self.guard = os.path.join(self.folder, "deploy-guard.sh")
+        with open(self.guard, "w") as handle:
+            handle.write(FAKE_GUARD)
+        self.log = os.path.join(self.folder, "log")
+        self.repo = Repo()
+        self.addCleanup(self.repo.cleanup)
+        self.repo.write("README.md", "deployed\n")
+        self.previous = self.repo.commit("last production deployment")
+        self.repo.write("README.md", "pushed\n")
+        self.pushed = self.repo.commit("pushed")
+        self.repo.git("switch", "-q", "--orphan", "elsewhere")
+        self.repo.write("README.md", "another line\n")
+        self.elsewhere = self.repo.commit("not on the first-parent line")
+        self.repo.git("switch", "-q", "main")
+
+    def run_script(self, *globs, command=None, cwd=None, **environment):
+        base = {key: value for key, value in os.environ.items()
+                if not key.startswith(("GITHUB_", "VERCEL_", "FAKE_", "DEPLOY_GUARD_"))}
+        base.update(PATH=self.bin + os.pathsep + base.get("PATH", ""), FAKE_LOG=self.log,
+                    FAKE_GUARD_FILE=self.guard, TMPDIR=self.folder, VERCEL_ENV="production",
+                    VERCEL_GIT_REPO_OWNER="acme", VERCEL_GIT_REPO_SLUG="app", VERCEL_GIT_COMMIT_SHA=self.pushed,
+                    VERCEL_GIT_PREVIOUS_SHA=self.previous, DEPLOY_GUARD_TOKEN="t")
+        base.update(environment)
+        if os.path.exists(self.log):
+            os.remove(self.log)
+        arguments = ["sh", "-c", command] if command is not None else ["bash", VERCEL_IGNORE, *globs]
+        result = subprocess.run(arguments, env=base, cwd=cwd or self.repo.path,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        calls = []
+        if os.path.exists(self.log):
+            with open(self.log) as handle:
+                calls = handle.read().splitlines()
+        return result.returncode, calls, result.stdout.decode()
+
+    def test_preview_builds_before_any_download(self):
+        for environment in ({}, {"DEPLOY_GUARD_TOKEN": ""}):
+            with self.subTest(environment=environment):
+                code, calls, output = self.run_script(VERCEL_ENV="preview", **environment)
+                self.assertEqual((code, calls), (1, []))
+                self.assertIn("preview build", output)
+
+    def test_production_runs_the_guard_of_the_last_deployment(self):
+        for guard_code, expected in ((1, 1), (0, 0), (2, 0), (127, 0)):
+            with self.subTest(guard=guard_code):
+                code, calls, _ = self.run_script("frontend/**", "shared/**", FAKE_GUARD=str(guard_code))
+                self.assertEqual(code, expected)
+                self.assertEqual(len(calls), 3, calls)
+                self.assertTrue(calls[0].startswith("git -c http.extraHeader=Authorization: Basic "), calls[0])
+                self.assertTrue(calls[0].endswith(f"fetch -q --unshallow https://github.com/acme/app.git {self.pushed}"),
+                                calls[0])
+                self.assertIn("curl -fsSL -H Authorization: Bearer t -H Accept: application/vnd.github.raw -o ", calls[1])
+                self.assertTrue(calls[1].endswith(f"https://api.github.com/repos/acme/app/contents/.sdd/bin/"
+                                                  f"deploy-guard.sh?ref={self.previous}"), calls[1])
+                self.assertEqual(calls[2], "guard --vercel frontend/** shared/**")
+
+    def test_without_globs_the_guard_gets_none(self):
+        code, calls, _ = self.run_script()
+        self.assertEqual((code, calls[-1]), (1, "guard --vercel"))
+
+    def test_an_environment_that_is_not_preview_is_guarded(self):
+        code, calls, _ = self.run_script(VERCEL_ENV="", FAKE_GUARD="0")
+        self.assertEqual((code, calls[-1]), (0, "guard --vercel"))
+
+    def test_missing_vercel_variables_skip(self):
+        for environment in ({"VERCEL_GIT_PREVIOUS_SHA": ""}, {"VERCEL_GIT_COMMIT_SHA": ""},
+                            {"VERCEL_GIT_REPO_OWNER": "", "VERCEL_GIT_REPO_SLUG": ""}):
+            with self.subTest(environment=environment):
+                self.assertEqual(self.run_script(**environment)[:2], (0, []))
+
+    def test_last_deployment_off_the_first_parent_line_skips(self):
+        code, calls, output = self.run_script(VERCEL_GIT_PREVIOUS_SHA=self.elsewhere)
+        self.assertEqual(code, 0)
+        self.assertEqual([call.split()[0] for call in calls], ["git"])  # fetched, never downloaded
+        self.assertIn("not on the first-parent line", output)
+
+    def test_failed_download_skips(self):
+        for environment in ({"FAKE_CURL": "22"}, {"FAKE_CURL": "22", "DEPLOY_GUARD_TOKEN": ""}):
+            with self.subTest(environment=environment):
+                code, calls, output = self.run_script(**environment)
+                self.assertEqual(code, 0)
+                self.assertFalse([call for call in calls if call.startswith("guard ")], calls)
+                self.assertIn("could not be downloaded", output)
+
+    def test_vercel_json_command_fits_and_fails_closed(self):
+        template = toolbox_template("vercel", "vercel.json")
+        if template is None:
+            self.skipTest("the sdd-init templates are only in the toolbox")
+        with open(template) as handle:
+            command = json.load(handle)["ignoreCommand"]
+        # The template's variables, spelled so that this file holds no marker itself (VerbatimFilesTest).
+        root_variable, paths_variable = ("{" + "{%s}" % name + "}" for name in ("VERCEL_ROOT", "VERCEL_PATHS"))
+        self.assertIn(root_variable, command)
+        self.assertIn(paths_variable, command)
+        # Vercel refuses an ignoreCommand over 256 characters (openapi.vercel.sh/vercel.json): every
+        # deployment then fails. Filled with a nested Root Directory and four globs, it still fits.
+        filled = command.replace(root_variable, "../../").replace(
+            paths_variable, "'apps/web/**' 'packages/ui/**' 'packages/shared/**' 'pnpm-lock.yaml'")
+        self.assertLessEqual(len(filled), 256, filled)
+        self.assertNotIn("{{", filled)
+        # Run from a Root Directory: its own exit codes pass, a missing script skips.
+        root = os.path.join(self.repo.path, "frontend")
+        os.makedirs(os.path.join(self.repo.path, ".sdd", "bin"))
+        os.makedirs(root)
+        shutil.copy(VERCEL_IGNORE, os.path.join(self.repo.path, ".sdd", "bin", "vercel-ignore.sh"))
+        command = command.replace(paths_variable, "'frontend/**'")
+        for vercel_root, environment, expected in (("../", {"VERCEL_ENV": "preview"}, 1),
+                                                   ("../", {"FAKE_GUARD": "1"}, 1),
+                                                   ("../", {"FAKE_GUARD": "0"}, 0),
+                                                   ("", {"VERCEL_ENV": "preview"}, 0)):  # wrong root: missing file
+            with self.subTest(root=vercel_root, environment=environment):
+                code, calls, _ = self.run_script(command=command.replace(root_variable, vercel_root),
+                                                 cwd=root, **environment)
+                self.assertEqual(code, expected)
+                if "FAKE_GUARD" in environment:
+                    self.assertEqual(calls[-1], "guard --vercel frontend/**")
+
+
+class VerbatimFilesTest(unittest.TestCase):
+    def test_no_template_marker(self):
+        """These files are copied as they are: a marker in one of them, even in a test's string, would fail
+        sdd-init's "no marker left" check (phase 5) in every project."""
+        here = os.path.dirname(os.path.abspath(__file__))
+        marker = re.compile(r"(^|[^$])\{\{[A-Z_]+\}\}|sdd:(fill|if|endif|each|endeach|note)", re.MULTILINE)
+        for name in sorted(os.listdir(here)):
+            if name.endswith((".py", ".sh")):
+                with self.subTest(name=name), open(os.path.join(here, name), encoding="utf-8") as handle:
+                    self.assertIsNone(marker.search(handle.read()))
+
+
 class TemplateCopyTest(unittest.TestCase):
     """In the toolbox, `.sdd/bin/` is the installed copy of the sdd-init template: byte-identical."""
 
@@ -2295,6 +2471,114 @@ class ValidateCommandTest(unittest.TestCase):
             handle.write(textwrap.dedent("intent:\n  paths: oops\n"))
         self.assertEqual(mc.validate_files([good]), [])
         self.assertEqual(len(mc.validate_files([good, bad])), 1)
+
+
+DOCS = """\
+glossary: docs/GLOSSARY.md
+roadmap: docs/ROADMAP.md
+adr: docs/adr
+adr_template: docs/adr/ADR-000-template.md
+"""
+
+
+class DocsSchemaTest(unittest.TestCase):
+    def test_kit_defaults_and_a_project_of_its_own(self):
+        self.assertEqual(mc.load_docs(DOCS)[0]["adr_template"], "docs/adr/ADR-000-template.md")
+        own = ("glossary: docs/Geomni_Glossary.md\nroadmap: docs/particulier/Geomni_Backlog_OpenSpec.md\n"
+               "adr: docs/particulier/Geomni_ADR_Territorial_Data_Architecture.md\nadr_template: null\n")
+        self.assertEqual(mc.load_docs(own), ({"glossary": "docs/Geomni_Glossary.md",
+                                              "roadmap": "docs/particulier/Geomni_Backlog_OpenSpec.md",
+                                              "adr": "docs/particulier/Geomni_ADR_Territorial_Data_Architecture.md",
+                                              "adr_template": None}, []))
+        self.assertEqual(mc.load_docs("glossary: null\nroadmap: null\nadr: null\nadr_template: null\n")[1], [])
+
+    def test_errors(self):
+        cases = {
+            DOCS + "extra: 1\n": "docs.yaml: unknown key 'extra'",
+            "glossary: docs/G.md\nroadmap: docs/R.md\nadr: null\n": "docs.yaml: adr_template: missing",
+            DOCS.replace("docs/GLOSSARY.md", "/etc/GLOSSARY.md"): "docs.yaml: glossary: expected a path",
+            DOCS.replace("docs/ROADMAP.md", "../other/ROADMAP.md"): "docs.yaml: roadmap: expected a path",
+            DOCS.replace("adr: docs/adr", "adr: 3"): "docs.yaml: adr: expected a path",
+            DOCS.replace("adr: docs/adr", "adr: null"): "docs.yaml: adr_template: set while adr is null",
+            "- docs/GLOSSARY.md\n": "docs.yaml: expected a mapping at the top level",
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                docs, errors = mc.load_docs(text)
+                self.assertIsNone(docs)
+                self.assertTrue(any(error.startswith(expected) for error in errors), errors)
+
+    def test_validate_reads_docs_yaml(self):
+        folder = tempfile.mkdtemp(prefix="merge-conditions-docs-")
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = os.path.join(folder, "docs.yaml")
+        with open(path, "w") as handle:
+            handle.write(DOCS)
+        self.assertEqual(mc.validate_files([path]), [])
+        with open(path, "w") as handle:
+            handle.write(DOCS + "extra: 1\n")
+        self.assertEqual(mc.validate_files([path]), [f"{path}: docs.yaml: unknown key 'extra'"])
+
+
+class ProcessDocHintTest(unittest.TestCase):
+    """`validate` flags the process docs a project keeps under its own names until gate_machinery holds
+    them: without the entry, a pull request touching only them is a docs pull request the agent merges."""
+
+    def setUp(self):
+        self.repo = Repo()
+        self.addCleanup(self.repo.cleanup)
+        for path in ("docs/Geomni_OpenSpec_Guide.md", "docs/Geomni_Agent_Toolbox.md", "docs/OPENSPEC_GUIDE.md",
+                     "docs/Geomni_Glossary.md", "web/docs/CONTRIBUTING-web.md", "notes/agent-ideas.md",
+                     "docs/agents.md"):
+            self.repo.write(path, "# doc\n")
+        self.repo.commit("docs")
+        self.triggers = os.path.join(self.repo.path, ".sdd", "triggers.yaml")
+
+    def validate(self, machinery=()):
+        self.repo.write(".sdd/triggers.yaml", "gate_machinery:\n  paths:\n"
+                        + "".join(f"    - {glob}\n" for glob in machinery) if machinery else "{}\n")
+        output, errors = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+            code = mc.main(["validate", self.triggers])
+        return code, [line.split(" — ")[0] for line in output.getvalue().splitlines()], errors.getvalue()
+
+    def test_renamed_process_docs_are_flagged_until_protected(self):
+        code, lines, errors = self.validate()
+        self.assertEqual((code, errors), (0, ""))  # advice, never an error
+        self.assertEqual(lines, [f"process doc?: {self.triggers}: docs/Geomni_Agent_Toolbox.md",
+                                 f"process doc?: {self.triggers}: docs/Geomni_OpenSpec_Guide.md",
+                                 f"process doc?: {self.triggers}: web/docs/CONTRIBUTING-web.md"])
+        code, lines, _ = self.validate(("docs/Geomni_OpenSpec_Guide.md", "docs/Geomni_Agent_Toolbox.md",
+                                        "'**/CONTRIBUTING-*.md'"))
+        self.assertEqual((code, lines), (0, []))
+
+    def test_the_docs_docs_yaml_names_are_the_projects_prose(self):
+        self.repo.write("docs/agent-decisions/ADR-001-agent-routing.md", "# decision\n")  # would be flagged
+        self.repo.commit("adr")
+        self.repo.write(".sdd/docs.yaml", "glossary: docs/Geomni_Glossary.md\nroadmap: docs/Geomni_OpenSpec_Guide.md\n"
+                                          "adr: docs/agent-decisions\nadr_template: null\n")
+        code, lines, _ = self.validate()
+        self.assertEqual(lines, [f"process doc?: {self.triggers}: docs/Geomni_Agent_Toolbox.md",
+                                 f"process doc?: {self.triggers}: web/docs/CONTRIBUTING-web.md"])
+
+    def test_a_doc_a_gate_trigger_already_covers_is_not_flagged(self):
+        # A docs pull request that hits a gate's `paths` opens that gate: the owner merges it.
+        self.repo.write(".sdd/triggers.yaml", "irreversible:\n  paths: [ 'web/**' ]\n"
+                        "gate_machinery:\n  paths: [ 'docs/Geomni_*.md' ]\n")
+        hints: list = []
+        self.assertEqual(mc.validate_files([self.triggers], hints=hints), [])
+        self.assertEqual(hints, [])
+
+    def test_outside_a_checkout_nothing_is_flagged(self):
+        folder = tempfile.mkdtemp(prefix="merge-conditions-nogit-")
+        self.addCleanup(shutil.rmtree, folder, True)
+        self.assertEqual(mc.process_doc_hints(os.path.join(folder, "triggers.yaml"), mc.load_triggers("")[0]), [])
+
+    def test_an_invalid_triggers_file_gives_errors_only(self):
+        self.repo.write(".sdd/triggers.yaml", "intent: oops\n")
+        hints: list = []
+        self.assertTrue(mc.validate_files([self.triggers], hints=hints))
+        self.assertEqual(hints, [])
 
 
 if __name__ == "__main__":

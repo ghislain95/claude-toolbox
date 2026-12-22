@@ -48,6 +48,7 @@ Translate file by file, never with a global search-and-replace: a word such as `
 | `{{MIGRATION_PATHS}}` | Globs of the migration folders (option `migrations`), for `migrations.yml` | `migrations/**` |
 | `{{ARCH_STYLE}}` | Architecture style as observed (not wished for: observed) | `modular monolith, api/service/repository layers` |
 | `{{VERCEL_PATHS}}` | `vercel/vercel.json`: the Vercel target's `trigger.paths` from `.sdd/deployment.yaml`, each single-quoted, separated by spaces; empty for `every_push` | `'frontend/**' 'shared/**'` |
+| `{{VERCEL_ROOT}}` | `vercel/vercel.json`: the path from Vercel's Root Directory (where Vercel runs `ignoreCommand`, and where the `vercel.json` it reads lives) back to the repository root, ending in `/`; empty when the Root Directory is the repository root | `../` (Root Directory `frontend`), `../../` (`apps/web`) |
 
 ## 2. Sections to write — `<!-- sdd:fill: <instruction> -->`
 
@@ -135,19 +136,23 @@ Whole files under a condition (flagged by a `sdd:note` at the top): `docs/GRAPHI
 `github/workflows/migrations.yml` → `ci` **and** `migrations`;
 `github/workflows/merge-conditions.yml` → `github` (which implies `ci`).
 `sdd/triggers.yaml` → always, generated as `.sdd/triggers.yaml`. `sdd/bin/merge_conditions.py`,
-`sdd/bin/test_merge_conditions.py` and `sdd/bin/deploy-guard.sh` → always, **copied verbatim** into
-`.sdd/bin/` (no markers: they are code, and `--refresh` replaces them).
+`sdd/bin/test_merge_conditions.py`, `sdd/bin/deploy-guard.sh` and `sdd/bin/vercel-ignore.sh` → always,
+**copied verbatim** into `.sdd/bin/` (no markers: they are code, and `--refresh` replaces them).
 `sdd/deployment.yaml` → always, generated as `.sdd/deployment.yaml` (option `deploys` picks its shape).
 `github/workflows/deploy.yml` → `github` + `deploys`: its guard block is merged into each existing
 deploy workflow; a new `.github/workflows/deploy-<target>.yml` only for a target with no workflow.
 `github/workflows/deploy-alert.yml` → `github` + `deploys`. `vercel/vercel.json` → a Vercel target:
-its `ignoreCommand` is added to the project's `vercel.json` in Vercel's root directory (JSON, so no
-markers; its variable is §1's `{{VERCEL_PATHS}}`; the command downloads the guard of the last
-production deployment, so it does not depend on Vercel's root directory).
+its `ignoreCommand` is added to the project's `vercel.json` in Vercel's Root Directory (JSON, so no
+markers; its variables are §1's `{{VERCEL_ROOT}}` and `{{VERCEL_PATHS}}`). It only calls
+`.sdd/bin/vercel-ignore.sh`, read from the pushed commit like `vercel.json`, which builds previews
+and downloads the guard of the last production deployment for production builds. **Vercel refuses
+an `ignoreCommand` over 256 characters** (and then fails every deployment): never inline the
+script's logic, and check the filled command's length (`SKILL.md` phase 5).
 `root/AGENTS.lean.md` replaces `root/AGENTS.md` (generated under the name `AGENTS.md`) with `lean`;
 `docs/AGENT_TOOLBOX.md` → except with `lean`; `agents/devops.md` → `devops`;
 `agents/full-stack-dev.md` → `multi-module` and one module consumes the other (API + client).
-`sdd/harness.yaml` → always, generated as `.sdd/harness.yaml`.
+`sdd/harness.yaml` → always, generated as `.sdd/harness.yaml`. `sdd/docs.yaml` → always, generated as
+`.sdd/docs.yaml` (the kit's defaults, or the project's own paths in adoption mode).
 `claude/launch.json` → `ui` (one configuration per UI module; JSON, so no markers: built from
 the recon, not from markers). `claude/settings.local.example.json` → always, copied as is.
 
