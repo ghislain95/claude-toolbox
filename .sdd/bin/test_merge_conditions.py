@@ -2281,10 +2281,14 @@ class VercelIgnoreScriptTest(unittest.TestCase):
             self.skipTest("the sdd-init templates are only in the toolbox")
         with open(template) as handle:
             command = json.load(handle)["ignoreCommand"]
+        # The template's variables, spelled so that this file holds no marker itself (VerbatimFilesTest).
+        root_variable, paths_variable = ("{" + "{%s}" % name + "}" for name in ("VERCEL_ROOT", "VERCEL_PATHS"))
+        self.assertIn(root_variable, command)
+        self.assertIn(paths_variable, command)
         # Vercel refuses an ignoreCommand over 256 characters (openapi.vercel.sh/vercel.json): every
         # deployment then fails. Filled with a nested Root Directory and four globs, it still fits.
-        filled = command.replace("{{VERCEL_ROOT}}", "../../").replace(
-            "{{VERCEL_PATHS}}", "'apps/web/**' 'packages/ui/**' 'packages/shared/**' 'pnpm-lock.yaml'")
+        filled = command.replace(root_variable, "../../").replace(
+            paths_variable, "'apps/web/**' 'packages/ui/**' 'packages/shared/**' 'pnpm-lock.yaml'")
         self.assertLessEqual(len(filled), 256, filled)
         self.assertNotIn("{{", filled)
         # Run from a Root Directory: its own exit codes pass, a missing script skips.
@@ -2292,17 +2296,29 @@ class VercelIgnoreScriptTest(unittest.TestCase):
         os.makedirs(os.path.join(self.repo.path, ".sdd", "bin"))
         os.makedirs(root)
         shutil.copy(VERCEL_IGNORE, os.path.join(self.repo.path, ".sdd", "bin", "vercel-ignore.sh"))
-        command = command.replace("{{VERCEL_PATHS}}", "'frontend/**'")
+        command = command.replace(paths_variable, "'frontend/**'")
         for vercel_root, environment, expected in (("../", {"VERCEL_ENV": "preview"}, 1),
                                                    ("../", {"FAKE_GUARD": "1"}, 1),
                                                    ("../", {"FAKE_GUARD": "0"}, 0),
                                                    ("", {"VERCEL_ENV": "preview"}, 0)):  # wrong root: missing file
             with self.subTest(root=vercel_root, environment=environment):
-                code, calls, _ = self.run_script(command=command.replace("{{VERCEL_ROOT}}", vercel_root),
+                code, calls, _ = self.run_script(command=command.replace(root_variable, vercel_root),
                                                  cwd=root, **environment)
                 self.assertEqual(code, expected)
                 if "FAKE_GUARD" in environment:
                     self.assertEqual(calls[-1], "guard --vercel frontend/**")
+
+
+class VerbatimFilesTest(unittest.TestCase):
+    def test_no_template_marker(self):
+        """These files are copied as they are: a marker in one of them, even in a test's string, would fail
+        sdd-init's "no marker left" check (phase 5) in every project."""
+        here = os.path.dirname(os.path.abspath(__file__))
+        marker = re.compile(r"(^|[^$])\{\{[A-Z_]+\}\}|sdd:(fill|if|endif|each|endeach|note)", re.MULTILINE)
+        for name in sorted(os.listdir(here)):
+            if name.endswith((".py", ".sh")):
+                with self.subTest(name=name), open(os.path.join(here, name), encoding="utf-8") as handle:
+                    self.assertIsNone(marker.search(handle.read()))
 
 
 class TemplateCopyTest(unittest.TestCase):
